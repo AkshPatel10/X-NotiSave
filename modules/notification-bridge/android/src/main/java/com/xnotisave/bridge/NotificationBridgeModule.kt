@@ -14,6 +14,7 @@ import androidx.core.content.FileProvider
 import androidx.core.os.bundleOf
 import com.xnotisave.bridge.backup.BackupManager
 import com.xnotisave.bridge.db.MonitoredAppEntity
+import com.xnotisave.bridge.db.NotificationEventEntity
 import com.xnotisave.bridge.db.NotificationRecordWithLatestEvent
 import com.xnotisave.bridge.db.XNotiSaveDatabase
 import com.xnotisave.bridge.privacy.PrivacyPreferences
@@ -300,17 +301,12 @@ class NotificationBridgeModule : Module() {
 
     AsyncFunction("getNotificationEvents") { notificationKey: String ->
       val db = XNotiSaveDatabase.getInstance(context)
-      db.notificationEventDao().getEventsByNotificationKey(notificationKey).map { event ->
-        mapOf(
-          "id" to event.id,
-          "notificationKey" to event.notificationKey,
-          "notificationRecordId" to event.notificationRecordId,
-          "eventType" to event.eventType,
-          "eventTimestamp" to event.eventTimestamp.toDouble(),
-          "removalReason" to event.removalReason,
-          "eventPayload" to event.eventPayload
-        )
-      }
+      db.notificationEventDao().getEventsByNotificationKey(notificationKey).map(::mapNotificationEvent)
+    }
+
+    AsyncFunction("getNotificationEventsByRecordId") { notificationRecordId: String ->
+      val db = XNotiSaveDatabase.getInstance(context)
+      db.notificationEventDao().getEventsByRecordId(notificationRecordId).map(::mapNotificationEvent)
     }
 
     AsyncFunction("getNotificationMessages") { notificationRecordId: String ->
@@ -435,6 +431,7 @@ class NotificationBridgeModule : Module() {
       db.runInTransaction {
         val count = db.notificationRecordDao().permanentlyRedactById(id)
         db.notificationMessageDao().permanentlyRedactByRecordId(id)
+        db.notificationEventDao().clearPayloadsByRecordId(id)
         updated = count > 0
       }
       updated
@@ -820,6 +817,18 @@ class NotificationBridgeModule : Module() {
       set(Calendar.SECOND, 0)
       set(Calendar.MILLISECOND, 0)
     }.timeInMillis
+  }
+
+  private fun mapNotificationEvent(event: NotificationEventEntity): Map<String, Any?> {
+    return mapOf(
+      "id" to event.id,
+      "notificationKey" to event.notificationKey,
+      "notificationRecordId" to event.notificationRecordId,
+      "eventType" to event.eventType,
+      "eventTimestamp" to event.eventTimestamp.toDouble(),
+      "removalReason" to event.removalReason,
+      "eventPayload" to event.eventPayload
+    )
   }
 
   private fun mapRecordWithEvent(item: NotificationRecordWithLatestEvent): Map<String, Any?> {

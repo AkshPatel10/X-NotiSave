@@ -56,6 +56,12 @@ export const notificationArchiveService = {
     return NotificationBridge.getNotificationEvents(notificationKey);
   },
 
+  async getNotificationEventsByRecordId(
+    notificationRecordId: string,
+  ): Promise<NotificationEventRecord[]> {
+    return NotificationBridge.getNotificationEventsByRecordId(notificationRecordId);
+  },
+
   async getNotificationMessages(
     notificationRecordId: string,
   ): Promise<NotificationMessageRecord[]> {

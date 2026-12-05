@@ -49,24 +49,24 @@ React Native TypeScript UI (Dashboard, History, Details, Apps, Privacy, Storage,
 
 ### 1. Universal Native Capture (`NotificationListenerService`)
 - Intercepts notifications across all installed apps automatically (all apps included by default).
-- Captures `POSTED`, `UPDATED`, and `REMOVED` lifecycle events independently of whether the React Native UI is open, backgrounded, or killed.
+- Captures `POSTED`, `UPDATED`, and `REMOVED` lifecycle events independently of whether the React Native UI is open, backgrounded, or killed. Updates modify the active record in place without creating duplicate entries while storing before/after text snapshots when content changes.
 - Extracts `title`, `text`, `bigText`, `textLines`, `subText`, `summaryText`, `conversationTitle`, `MessagingStyle` messages, sender, category, channel ID, group key, ongoing/clearable/silent/group-summary flags, and accurate Android removal reasons (`USER_DISMISSED`, `USER_CLICKED`, `CANCELLED_BY_APP`, `TIMED_OUT`, etc.).
 - `BootAndUpdateReceiver` requests `NotificationListenerService.requestRebind` on device boot (`BOOT_COMPLETED`) and app updates (`MY_PACKAGE_REPLACED`).
 
 ### 2. Encrypted Room SQLite Persistence (`version = 2`)
 - Four structured, indexed Room entities:
   - `notification_records` — current state, extracted text, metadata, flags, `contentHash`, `isPermanentlyRedacted`
-  - `notification_events` — immutable `POSTED` / `UPDATED` / `REMOVED` timeline with removal reasons
+  - `notification_events` — immutable `POSTED` / `UPDATED` / `REMOVED` timeline per record with removal reasons and edit snapshots
   - `notification_messages` — extracted `MessagingStyle` message items
   - `monitored_apps` — app metadata, `isExcluded`, and `redactPreviews`
 - Encrypted via **SQLCipher (`net.zetetic:sqlcipher-android`)** using a 256-bit `SecureRandom` key wrapped with `AndroidKeyStore` (`AES/GCM/NoPadding`) and stored in private `filesDir`.
 - Includes non-destructive `MIGRATION_1_2` and automatic plaintext-to-SQLCipher migration via `sqlcipher_export` (preserving existing records and never silently deleting the database on key errors).
 
 ### 3. Search, Filtering & Inspection
-- Date-grouped `SectionList` archive (`Today`, `Yesterday`, formatted dates) backed by paginated SQLite queries (`30` records per page).
+- Dual History views backed by paginated SQLite queries (`30` records per page): chronological timeline (`Today`, `Yesterday`, formatted dates) and app-grouped dropdown sections.
 - Global search across `title`, `text`, `bigText`, `textLines`, `sender`, `conversationTitle`, `appName`, and `packageName`.
-- Filters by application, preset/custom date range (`Today`, `Yesterday`, `Last 7 Days`, `Last 30 Days`, `Custom YYYY-MM-DD`), event type (`POSTED`, `UPDATED`, `REMOVED`), and sort order (`Newest` / `Oldest`).
-- Detailed notification modal with metadata, `MessagingStyle` thread, event timeline, UI OTP reveal, explicit **Permanently Redact Record**, and single-record delete.
+- Collapsible filter panel by application, preset/custom date range (`Today`, `Yesterday`, `Last 7 Days`, `Last 30 Days`, `Custom YYYY-MM-DD`), event type (`POSTED`, `UPDATED`, `REMOVED`), and sort order (`Newest` / `Oldest`).
+- Detailed notification modal with metadata, `MessagingStyle` thread, per-record event timeline (`CHANGED` count, initially received text, and `Before`/`After` edit diffs), UI OTP reveal, custom themed confirmation dialogs, explicit **Permanently Redact Record** (scrubbing record, messages, and event snapshots), and single-record delete.
 
 ### 4. Privacy, App Controls & Retention
 - **Biometric / Device Credential Lock**: Protects archive access on launch and background resume via `BiometricPrompt`.
@@ -80,7 +80,7 @@ React Native TypeScript UI (Dashboard, History, Details, Apps, Privacy, Storage,
 - **JSON Backup & Restore (`formatVersion: 1`)**:
   - Export all or selected apps/date ranges via Android Storage Access Framework (`ACTION_CREATE_DOCUMENT`) or Share Sheet (`FileProvider`).
   - Optional password-encrypted export (`PBKDF2WithHmacSHA256`, `120,000` iterations + `AES/GCM/NoPadding`).
-  - Validates schema & `formatVersion`, shows import duplicate/new preview, and executes **Merge** (never overwrites existing records) or **Replace** inside a Room transaction.
+  - Validates schema & `formatVersion`, shows import duplicate/new preview, preserves monitored app rules (`isExcluded` & `redactPreviews`), and executes **Merge** (never overwrites existing records) or **Replace** inside a Room transaction.
 
 ---
 

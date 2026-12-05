@@ -53,6 +53,9 @@ interface NotificationEventDao {
   @Query("SELECT COUNT(*) FROM notification_events")
   fun getTotalEventCount(): Int
 
+  @Query("UPDATE notification_events SET eventPayload = NULL WHERE notificationRecordId = :recordId")
+  fun clearPayloadsByRecordId(recordId: String): Int
+
   @Query("DELETE FROM notification_events")
   fun clearAll(): Int
 }

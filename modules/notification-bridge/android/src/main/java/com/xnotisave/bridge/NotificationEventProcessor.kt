@@ -150,6 +150,7 @@ object NotificationEventProcessor {
           )
         }
 
+        val postedSnapshot = NotificationSnapshotBuilder.fromExtracted(data)
         eventDao.insert(
           NotificationEventEntity(
             id = UUID.randomUUID().toString(),
@@ -158,7 +159,13 @@ object NotificationEventProcessor {
             eventType = "POSTED",
             eventTimestamp = data.captureTimestamp,
             removalReason = null,
-            eventPayload = buildEventPayload(data.flags, data.isOngoing, data.isSilent, data.messages.size)
+            eventPayload = NotificationSnapshotBuilder.buildPostedPayload(
+              flags = data.flags,
+              isOngoing = data.isOngoing,
+              isSilent = data.isSilent,
+              messageCount = data.messages.size,
+              snapshot = postedSnapshot
+            )
           )
         )
 
@@ -169,6 +176,10 @@ object NotificationEventProcessor {
         if (existingActive.contentHash == data.contentHash && existingActive.postedAt == data.postedAt) {
           return@runInTransaction
         }
+
+        val existingMessages = messageDao.getMessagesByRecordId(existingActive.id)
+        val previousSnapshot = NotificationSnapshotBuilder.fromRecord(existingActive, existingMessages)
+        val nextSnapshot = NotificationSnapshotBuilder.fromExtracted(data)
 
         val updatedRecord = existingActive.copy(
           appName = data.appName,
@@ -217,7 +228,14 @@ object NotificationEventProcessor {
             eventType = "UPDATED",
             eventTimestamp = data.captureTimestamp,
             removalReason = null,
-            eventPayload = buildEventPayload(data.flags, data.isOngoing, data.isSilent, data.messages.size)
+            eventPayload = NotificationSnapshotBuilder.buildUpdatedPayload(
+              flags = data.flags,
+              isOngoing = data.isOngoing,
+              isSilent = data.isSilent,
+              messageCount = data.messages.size,
+              previous = previousSnapshot,
+              current = nextSnapshot
+            )
           )
         )
 
@@ -357,24 +375,154 @@ object NotificationEventProcessor {
     }
   }
 
-  private fun buildEventPayload(
+  private fun buildRemovalPayload(removalReason: String): String {
+    return JSONObject()
+      .put("removalReason", removalReason)
+      .toString()
+  }
+}
+
+internal data class NotificationSnapshot(
+  val title: String?,
+  val body: String?,
+  val messagesText: String?
+)
+
+internal object NotificationSnapshotBuilder {
+  private const val MAX_SNAPSHOT_LENGTH = 2_000
+
+  fun fromExtracted(data: ExtractedNotificationData): NotificationSnapshot {
+    return create(
+      title = data.title,
+      conversationTitle = data.conversationTitle,
+      sender = data.sender,
+      bigText = data.bigText,
+      text = data.text,
+      textLines = data.textLines,
+      subText = data.subText,
+      summaryText = data.summaryText,
+      messages = data.messages.map { it.sender to it.messageText }
+    )
+  }
+
+  fun fromRecord(
+    record: NotificationRecordEntity,
+    messages: List<NotificationMessageEntity>
+  ): NotificationSnapshot {
+    return create(
+      title = record.title,
+      conversationTitle = record.conversationTitle,
+      sender = record.sender,
+      bigText = record.bigText,
+      text = record.text,
+      textLines = record.textLines,
+      subText = record.subText,
+      summaryText = record.summaryText,
+      messages = messages.map { it.sender to it.messageText }
+    )
+  }
+
+  fun buildPostedPayload(
+    flags: Int,
+    isOngoing: Boolean,
+    isSilent: Boolean,
+    messageCount: Int,
+    snapshot: NotificationSnapshot
+  ): String {
+    return baseJson(flags, isOngoing, isSilent, messageCount)
+      .applySnapshot(snapshot, prefix = null)
+      .toString()
+  }
+
+  fun buildUpdatedPayload(
+    flags: Int,
+    isOngoing: Boolean,
+    isSilent: Boolean,
+    messageCount: Int,
+    previous: NotificationSnapshot,
+    current: NotificationSnapshot
+  ): String {
+    return baseJson(flags, isOngoing, isSilent, messageCount)
+      .put("contentChanged", previous != current)
+      .applySnapshot(current, prefix = null)
+      .applySnapshot(previous, prefix = "previous")
+      .toString()
+  }
+
+  private fun create(
+    title: String?,
+    conversationTitle: String?,
+    sender: String?,
+    bigText: String?,
+    text: String?,
+    textLines: String?,
+    subText: String?,
+    summaryText: String?,
+    messages: List<Pair<String?, String>>
+  ): NotificationSnapshot {
+    val resolvedTitle = firstNonBlank(title, conversationTitle, sender)?.let(::truncate)
+    val resolvedBody = firstNonBlank(bigText, text, textLines, subText, summaryText)?.let(::truncate)
+    val formattedMessages = formatMessages(messages, resolvedBody)
+    return NotificationSnapshot(
+      title = resolvedTitle,
+      body = resolvedBody,
+      messagesText = formattedMessages
+    )
+  }
+
+  private fun formatMessages(
+    messages: List<Pair<String?, String>>,
+    resolvedBody: String?
+  ): String? {
+    if (messages.isEmpty()) return null
+    if (messages.size == 1 && resolvedBody != null && messages[0].second.trim() == resolvedBody) {
+      return null
+    }
+    val joined = messages.joinToString("\n") { (msgSender, msgText) ->
+      val cleanSender = msgSender?.trim()?.takeIf { it.isNotEmpty() }
+      val cleanText = msgText.trim()
+      if (cleanSender != null) "$cleanSender: $cleanText" else cleanText
+    }.trim()
+    if (joined.isEmpty() || joined == resolvedBody) return null
+    return truncate(joined)
+  }
+
+  private fun baseJson(
     flags: Int,
     isOngoing: Boolean,
     isSilent: Boolean,
     messageCount: Int
-  ): String {
+  ): JSONObject {
     return JSONObject()
       .put("flags", flags)
       .put("isOngoing", isOngoing)
       .put("isSilent", isSilent)
       .put("messageCount", messageCount)
-      .toString()
   }
 
-  private fun buildRemovalPayload(removalReason: String): String {
-    return JSONObject()
-      .put("removalReason", removalReason)
-      .toString()
+  private fun JSONObject.applySnapshot(
+    snapshot: NotificationSnapshot,
+    prefix: String?
+  ): JSONObject {
+    val titleKey = if (prefix == null) "title" else "${prefix}Title"
+    val bodyKey = if (prefix == null) "body" else "${prefix}Body"
+    val messagesKey = if (prefix == null) "messagesText" else "${prefix}MessagesText"
+    if (snapshot.title != null) put(titleKey, snapshot.title)
+    if (snapshot.body != null) put(bodyKey, snapshot.body)
+    if (snapshot.messagesText != null) put(messagesKey, snapshot.messagesText)
+    return this
+  }
+
+  private fun firstNonBlank(vararg values: String?): String? {
+    return values.firstOrNull { !it.isNullOrBlank() }?.trim()
+  }
+
+  private fun truncate(value: String): String {
+    return if (value.length > MAX_SNAPSHOT_LENGTH) {
+      value.substring(0, MAX_SNAPSHOT_LENGTH)
+    } else {
+      value
+    }
   }
 }
 

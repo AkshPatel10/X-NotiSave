@@ -46,6 +46,9 @@ declare class NotificationBridgeNativeModule extends NativeModule<NotificationBr
   ): Promise<NativeNotificationRecord[]>;
   getNotificationById(id: string): Promise<NativeNotificationRecord | null>;
   getNotificationEvents(notificationKey: string): Promise<NativeNotificationEvent[]>;
+  getNotificationEventsByRecordId(
+    notificationRecordId: string,
+  ): Promise<NativeNotificationEvent[]>;
   getNotificationMessages(notificationRecordId: string): Promise<NativeNotificationMessage[]>;
   getApplicationList(): Promise<NativeMonitoredApp[]>;
   getInstalledAndMonitoredApps(): Promise<NativeMonitoredApp[]>;
@@ -265,6 +268,17 @@ export const NotificationBridge = {
     if (!nativeModule) return [];
     try {
       return await nativeModule.getNotificationEvents(notificationKey);
+    } catch {
+      return [];
+    }
+  },
+
+  async getNotificationEventsByRecordId(
+    notificationRecordId: string,
+  ): Promise<NativeNotificationEvent[]> {
+    if (!nativeModule) return [];
+    try {
+      return await nativeModule.getNotificationEventsByRecordId(notificationRecordId);
     } catch {
       return [];
     }

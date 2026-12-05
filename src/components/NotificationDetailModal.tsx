@@ -57,7 +57,7 @@ export function NotificationDetailModal({
     const targetId = record.id;
 
     void Promise.all([
-      notificationArchiveService.getNotificationEvents(record.notificationKey),
+      notificationArchiveService.getNotificationEventsByRecordId(record.id),
       notificationArchiveService.getNotificationMessages(record.id),
     ]).then(([loadedEvents, loadedMessages]) => {
       if (!active) return;
@@ -86,6 +86,30 @@ export function NotificationDetailModal({
     appRedactPreviews: false,
     revealOriginal,
   });
+
+  const maskIfNeeded = (value: string) =>
+    privacySettings.redactOtpInUi && !revealOriginal
+      ? redactOtpText(value).text
+      : value;
+
+  const parsedEvents = visibleEvents.map((event) => ({
+    event,
+    payload: parseEventPayload(event.eventPayload),
+  }));
+  const contentChangeEvents = parsedEvents.filter(
+    ({ event, payload }) => event.eventType === 'UPDATED' && payload?.contentChanged === true,
+  );
+  const postedEventPayload = parsedEvents.find(
+    ({ event }) => event.eventType === 'POSTED',
+  )?.payload;
+  const earliestUpdatedPayload =
+    contentChangeEvents.length > 0
+      ? contentChangeEvents[contentChangeEvents.length - 1]?.payload
+      : null;
+  const initialReceivedText = !record.isPermanentlyRedacted
+    ? (resolveSnapshotPreview(postedEventPayload) ??
+      resolvePreviousSnapshotPreview(earliestUpdatedPayload))
+    : null;
 
   const handleDelete = () => {
     setConfirmDialog({
@@ -228,6 +252,34 @@ export function NotificationDetailModal({
               {display.body}
             </Text>
 
+            {contentChangeEvents.length > 0 ? (
+              <View
+                style={[
+                  styles.subBlock,
+                  {
+                    backgroundColor: colors.accentSoft,
+                    borderColor: colors.border,
+                  },
+                ]}>
+                <View style={styles.editSummaryHeader}>
+                  <Text style={[Typography.label, { color: colors.accent }]}>
+                    CHANGED {contentChangeEvents.length}{' '}
+                    {contentChangeEvents.length === 1 ? 'TIME' : 'TIMES'}
+                  </Text>
+                </View>
+                {initialReceivedText ? (
+                  <Text
+                    selectable
+                    style={[
+                      Typography.caption,
+                      { color: colors.textPrimary, marginTop: Spacing.xxs },
+                    ]}>
+                    Initially received: {maskIfNeeded(initialReceivedText)}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
             {record.textLines && record.textLines !== display.body ? (
               <View
                 style={[
@@ -349,6 +401,7 @@ export function NotificationDetailModal({
             <View style={styles.section}>
               <Text style={[Typography.label, { color: colors.textSecondary }]}>
                 EVENT TIMELINE
+                {visibleEvents.length > 0 ? ` (${visibleEvents.length})` : ''}
               </Text>
               {isLoadingDetails ? (
                 <ActivityIndicator
@@ -370,53 +423,107 @@ export function NotificationDetailModal({
                     styles.metaTable,
                     { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
                   ]}>
-                  {visibleEvents.map((event) => (
-                    <View key={event.id} style={styles.eventRow}>
-                      <View
-                        style={[
-                          styles.eventPill,
-                          {
-                            backgroundColor:
-                              event.eventType === 'REMOVED'
-                                ? colors.warningSoft
-                                : event.eventType === 'UPDATED'
-                                  ? colors.accentSoft
-                                  : colors.successSoft,
-                          },
-                        ]}>
-                        <Text
+                  {parsedEvents.map(({ event, payload }) => {
+                    const isContentEdit =
+                      event.eventType === 'UPDATED' && payload?.contentChanged === true;
+                    const isMetadataRefresh =
+                      event.eventType === 'UPDATED' && payload?.contentChanged === false;
+                    const receivedPreview =
+                      event.eventType === 'POSTED' && !record.isPermanentlyRedacted
+                        ? resolveSnapshotPreview(payload)
+                        : null;
+                    const editDiff =
+                      isContentEdit && !record.isPermanentlyRedacted
+                        ? resolveEditDiff(payload)
+                        : { before: null, after: null };
+                    const prevPreview = editDiff.before;
+                    const nextPreview = editDiff.after;
+
+                    return (
+                      <View key={event.id} style={styles.eventRow}>
+                        <View
                           style={[
-                            Typography.caption,
+                            styles.eventPill,
                             {
-                              fontSize: 11,
-                              fontWeight: '700',
-                              color:
+                              backgroundColor:
                                 event.eventType === 'REMOVED'
-                                  ? colors.warning
+                                  ? colors.warningSoft
                                   : event.eventType === 'UPDATED'
-                                    ? colors.accent
-                                    : colors.success,
+                                    ? colors.accentSoft
+                                    : colors.successSoft,
                             },
                           ]}>
-                          {event.eventType}
-                        </Text>
-                      </View>
-                      <View style={{ flex: 1 }}>
-                        <Text style={[Typography.caption, { color: colors.textPrimary }]}>
-                          {formatFullTimestamp(event.eventTimestamp)}
-                        </Text>
-                        {event.removalReason ? (
                           <Text
                             style={[
                               Typography.caption,
-                              { color: colors.textMuted, marginTop: 2 },
+                              {
+                                fontSize: 11,
+                                fontWeight: '700',
+                                color:
+                                  event.eventType === 'REMOVED'
+                                    ? colors.warning
+                                    : event.eventType === 'UPDATED'
+                                      ? colors.accent
+                                      : colors.success,
+                              },
                             ]}>
-                            Reason: {formatRemovalReason(event.removalReason)}
+                            {isContentEdit ? 'EDITED' : event.eventType}
                           </Text>
-                        ) : null}
+                        </View>
+                        <View style={{ flex: 1 }}>
+                          <Text style={[Typography.caption, { color: colors.textPrimary }]}>
+                            {formatFullTimestamp(event.eventTimestamp)}
+                          </Text>
+                          {event.removalReason ? (
+                            <Text
+                              style={[
+                                Typography.caption,
+                                { color: colors.textMuted, marginTop: 2 },
+                              ]}>
+                              Reason: {formatRemovalReason(event.removalReason)}
+                            </Text>
+                          ) : null}
+                          {receivedPreview ? (
+                            <Text
+                              selectable
+                              style={[
+                                Typography.caption,
+                                { color: colors.textSecondary, marginTop: 2 },
+                              ]}>
+                              Received: {maskIfNeeded(receivedPreview)}
+                            </Text>
+                          ) : null}
+                          {isContentEdit && (prevPreview || nextPreview) ? (
+                            <View style={styles.diffBlock}>
+                              {prevPreview ? (
+                                <Text
+                                  selectable
+                                  style={[Typography.caption, { color: colors.textMuted }]}>
+                                  Before: {maskIfNeeded(prevPreview)}
+                                </Text>
+                              ) : null}
+                              {nextPreview ? (
+                                <Text
+                                  selectable
+                                  style={[Typography.caption, { color: colors.textPrimary }]}>
+                                  After: {maskIfNeeded(nextPreview)}
+                                </Text>
+                              ) : null}
+                            </View>
+                          ) : null}
+                          {isMetadataRefresh ? (
+                            <Text
+                              style={[
+                                Typography.caption,
+                                { color: colors.textMuted, marginTop: 2 },
+                              ]}>
+                              Notification refreshed (text unchanged)
+                            </Text>
+                          ) : null}
+                        </View>
                       </View>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
               )}
             </View>
@@ -433,6 +540,52 @@ export function NotificationDetailModal({
       </View>
     </Modal>
   );
+}
+
+interface ParsedEventPayload {
+  title?: string;
+  body?: string;
+  messagesText?: string;
+  previousTitle?: string;
+  previousBody?: string;
+  previousMessagesText?: string;
+  contentChanged?: boolean;
+}
+
+function parseEventPayload(raw: string | null): ParsedEventPayload | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    return parsed && typeof parsed === 'object' ? (parsed as ParsedEventPayload) : null;
+  } catch {
+    return null;
+  }
+}
+
+function resolveSnapshotPreview(payload: ParsedEventPayload | null | undefined): string | null {
+  if (!payload) return null;
+  return payload.messagesText ?? payload.body ?? payload.title ?? null;
+}
+
+function resolvePreviousSnapshotPreview(
+  payload: ParsedEventPayload | null | undefined,
+): string | null {
+  if (!payload) return null;
+  return payload.previousMessagesText ?? payload.previousBody ?? payload.previousTitle ?? null;
+}
+
+function resolveEditDiff(
+  payload: ParsedEventPayload | null | undefined,
+): { before: string | null; after: string | null } {
+  const before = resolvePreviousSnapshotPreview(payload);
+  const after = resolveSnapshotPreview(payload);
+  if (before === after && payload?.previousTitle !== payload?.title) {
+    return {
+      before: payload?.previousTitle ?? before,
+      after: payload?.title ?? after,
+    };
+  }
+  return { before, after };
 }
 
 function MetadataRow({
@@ -557,5 +710,14 @@ const styles = StyleSheet.create({
     borderRadius: Radii.sm,
     minWidth: 70,
     alignItems: 'center',
+  },
+  editSummaryHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  diffBlock: {
+    marginTop: 4,
+    gap: 2,
   },
 });
