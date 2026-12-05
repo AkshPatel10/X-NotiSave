@@ -1,0 +1,558 @@
+import { Ionicons } from '@expo/vector-icons';
+import React, { useEffect, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+
+import { AppIconBadge } from '@/components/AppIconBadge';
+import { useAppTheme } from '@/hooks/useAppTheme';
+import { usePrivacySettings } from '@/hooks/usePrivacySettings';
+import { notificationArchiveService } from '@/services/notificationArchiveService';
+import { Radii, Spacing, Typography } from '@/theme/tokens';
+import {
+  NotificationEventRecord,
+  NotificationMessageRecord,
+  NotificationRecord,
+} from '@/types/notification';
+import { formatFullTimestamp } from '@/utils/date';
+import { getDisplayNotificationContent, redactOtpText } from '@/utils/redaction';
+import { formatRemovalReason } from '@/utils/removalReason';
+
+interface NotificationDetailModalProps {
+  record: NotificationRecord | null;
+  iconUri?: string | null;
+  onClose: () => void;
+  onDeleted?: (id: string) => void;
+  onChanged?: () => void;
+}
+
+export function NotificationDetailModal({
+  record,
+  iconUri,
+  onClose,
+  onDeleted,
+  onChanged,
+}: NotificationDetailModalProps) {
+  const { colors } = useAppTheme();
+  const { privacySettings } = usePrivacySettings();
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
+  const [events, setEvents] = useState<NotificationEventRecord[]>([]);
+  const [messages, setMessages] = useState<NotificationMessageRecord[]>([]);
+  const [revealOriginal, setRevealOriginal] = useState(false);
+
+  useEffect(() => {
+    if (!record) {
+      return;
+    }
+
+    let active = true;
+    const targetId = record.id;
+
+    void Promise.all([
+      notificationArchiveService.getNotificationEvents(record.notificationKey),
+      notificationArchiveService.getNotificationMessages(record.id),
+    ]).then(([loadedEvents, loadedMessages]) => {
+      if (!active) return;
+      setEvents(loadedEvents);
+      setMessages(loadedMessages);
+      setRevealOriginal(false);
+      setLoadedKey(targetId);
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [record]);
+
+  if (!record) {
+    return null;
+  }
+
+  const isLoadingDetails = loadedKey !== record.id;
+  const visibleEvents = isLoadingDetails ? [] : events;
+  const visibleMessages = isLoadingDetails ? [] : messages;
+
+  const display = getDisplayNotificationContent(record, {
+    redactOtpInUi: privacySettings.redactOtpInUi,
+    hideSensitivePreviews: false,
+    appRedactPreviews: false,
+    revealOriginal,
+  });
+
+  const handleDelete = () => {
+    Alert.alert(
+      'Delete Archived Notification',
+      'Remove this notification record, its extracted messages, and its event timeline from the encrypted database?',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Delete',
+          style: 'destructive',
+          onPress: async () => {
+            const deleted = await notificationArchiveService.deleteNotification(record.id);
+            if (deleted) {
+              onDeleted?.(record.id);
+              onChanged?.();
+              onClose();
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  const handlePermanentRedaction = () => {
+    if (record.isPermanentlyRedacted) return;
+    Alert.alert(
+      'Permanently Redact Record',
+      'Overwrite title, body, sender, and message texts in the encrypted database with "[Permanently redacted]"? This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Permanently Redact',
+          style: 'destructive',
+          onPress: async () => {
+            const ok = await notificationArchiveService.permanentlyRedactNotification(
+              record.id,
+            );
+            if (ok) {
+              onChanged?.();
+              onClose();
+            }
+          },
+        },
+      ],
+    );
+  };
+
+  return (
+    <Modal
+      visible={Boolean(record)}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}>
+      <View style={styles.backdrop}>
+        <Pressable style={StyleSheet.absoluteFill} onPress={onClose} />
+        <View
+          style={[
+            styles.sheet,
+            {
+              backgroundColor: colors.surfaceElevated,
+              borderColor: colors.border,
+            },
+          ]}>
+          <View style={styles.sheetHeader}>
+            <View style={styles.appHeaderLeft}>
+              <AppIconBadge
+                packageName={record.packageName}
+                appName={record.appName}
+                iconUri={iconUri}
+                size={36}
+              />
+              <View style={{ flex: 1 }}>
+                <Text
+                  numberOfLines={1}
+                  style={[Typography.cardTitle, { color: colors.textPrimary }]}>
+                  {record.appName}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[Typography.mono, { color: colors.textMuted }]}>
+                  {record.packageName}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.headerActions}>
+              {!record.isPermanentlyRedacted && (
+                <Pressable
+                  onPress={handlePermanentRedaction}
+                  hitSlop={10}
+                  accessibilityLabel="Permanently redact notification"
+                  style={[styles.closeBtn, { backgroundColor: colors.warningSoft }]}>
+                  <Ionicons name="eye-off-outline" size={16} color={colors.warning} />
+                </Pressable>
+              )}
+              <Pressable
+                onPress={handleDelete}
+                hitSlop={10}
+                accessibilityLabel="Delete notification"
+                style={[styles.closeBtn, { backgroundColor: colors.dangerSoft }]}>
+                <Ionicons name="trash-outline" size={16} color={colors.danger} />
+              </Pressable>
+              <Pressable
+                onPress={onClose}
+                hitSlop={10}
+                accessibilityLabel="Close details"
+                style={[styles.closeBtn, { backgroundColor: colors.surfaceMuted }]}>
+                <Ionicons name="close" size={18} color={colors.textPrimary} />
+              </Pressable>
+            </View>
+          </View>
+
+          <ScrollView style={styles.bodyScroll} showsVerticalScrollIndicator={false}>
+            {display.isMasked && !record.isPermanentlyRedacted && (
+              <View
+                style={[
+                  styles.privacyNotice,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}>
+                <Text style={[Typography.caption, { color: colors.textSecondary, flex: 1 }]}>
+                  OTP digits masked in UI. Original content remains encrypted in Room.
+                </Text>
+                <Pressable onPress={() => setRevealOriginal(true)} hitSlop={8}>
+                  <Text style={[Typography.caption, { color: colors.accent, fontWeight: '600' }]}>
+                    Reveal
+                  </Text>
+                </Pressable>
+              </View>
+            )}
+
+            <Text
+              selectable
+              style={[
+                Typography.sectionTitle,
+                { color: colors.textPrimary, marginTop: Spacing.sm },
+              ]}>
+              {display.title}
+            </Text>
+
+            <Text
+              selectable
+              style={[
+                Typography.body,
+                { color: colors.textSecondary, marginTop: Spacing.xs },
+              ]}>
+              {display.body}
+            </Text>
+
+            {record.textLines && record.textLines !== display.body ? (
+              <View
+                style={[
+                  styles.subBlock,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}>
+                <Text style={[Typography.label, { color: colors.textMuted }]}>
+                  TEXT LINES
+                </Text>
+                <Text
+                  selectable
+                  style={[
+                    Typography.body,
+                    { color: colors.textPrimary, marginTop: Spacing.xxs },
+                  ]}>
+                  {privacySettings.redactOtpInUi && !revealOriginal
+                    ? redactOtpText(record.textLines).text
+                    : record.textLines}
+                </Text>
+              </View>
+            ) : null}
+
+            {/* MessagingStyle Messages */}
+            {visibleMessages.length > 0 ? (
+              <View style={styles.section}>
+                <Text style={[Typography.label, { color: colors.textSecondary }]}>
+                  EXTRACTED MESSAGES ({visibleMessages.length})
+                </Text>
+                <View
+                  style={[
+                    styles.metaTable,
+                    { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                  ]}>
+                  {visibleMessages.map((msg) => {
+                    const msgText =
+                      privacySettings.redactOtpInUi && !revealOriginal
+                        ? redactOtpText(msg.messageText).text
+                        : msg.messageText;
+                    return (
+                      <View key={msg.id} style={styles.messageItem}>
+                        <View style={styles.messageHeader}>
+                          <Text
+                            style={[
+                              Typography.caption,
+                              { color: colors.textPrimary, fontWeight: '600' },
+                            ]}>
+                            {msg.sender ?? 'Sender'}
+                          </Text>
+                          <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                            {formatFullTimestamp(msg.messageTimestamp)}
+                          </Text>
+                        </View>
+                        <Text
+                          selectable
+                          style={[Typography.body, { color: colors.textSecondary }]}>
+                          {msgText}
+                        </Text>
+                      </View>
+                    );
+                  })}
+                </View>
+              </View>
+            ) : null}
+
+            {/* Metadata Table */}
+            <View style={styles.section}>
+              <Text style={[Typography.label, { color: colors.textSecondary }]}>
+                NOTIFICATION METADATA
+              </Text>
+              <View
+                style={[
+                  styles.metaTable,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}>
+                {record.sender ? (
+                  <MetadataRow label="Sender" value={record.sender} />
+                ) : null}
+                {record.conversationTitle ? (
+                  <MetadataRow label="Conversation" value={record.conversationTitle} />
+                ) : null}
+                <MetadataRow label="Posted At" value={formatFullTimestamp(record.postedAt)} />
+                <MetadataRow
+                  label="First Captured"
+                  value={formatFullTimestamp(record.firstCapturedAt)}
+                />
+                <MetadataRow
+                  label="Last Updated"
+                  value={formatFullTimestamp(record.lastUpdatedAt)}
+                />
+                <MetadataRow
+                  label="Current State"
+                  value={record.isActive ? 'Active in shade' : 'Removed from shade'}
+                />
+                {record.channelId ? (
+                  <MetadataRow label="Channel ID" value={record.channelId} mono />
+                ) : null}
+                {record.category ? (
+                  <MetadataRow label="Category" value={record.category} />
+                ) : null}
+                {record.groupKey ? (
+                  <MetadataRow label="Group Key" value={record.groupKey} mono />
+                ) : null}
+                <MetadataRow
+                  label="Flags"
+                  value={[
+                    record.isOngoing ? 'Ongoing' : null,
+                    record.isClearable ? 'Clearable' : 'Non-clearable',
+                    record.isSilent ? 'Silent' : null,
+                    record.isGroupSummary ? 'Group summary' : null,
+                  ]
+                    .filter(Boolean)
+                    .join(' • ')}
+                />
+                <MetadataRow label="Key" value={record.notificationKey} mono />
+              </View>
+            </View>
+
+            {/* Event History */}
+            <View style={styles.section}>
+              <Text style={[Typography.label, { color: colors.textSecondary }]}>
+                EVENT TIMELINE
+              </Text>
+              {isLoadingDetails ? (
+                <ActivityIndicator
+                  size="small"
+                  color={colors.accent}
+                  style={{ marginTop: Spacing.sm }}
+                />
+              ) : visibleEvents.length === 0 ? (
+                <Text
+                  style={[
+                    Typography.caption,
+                    { color: colors.textMuted, marginTop: Spacing.xs },
+                  ]}>
+                  No event history recorded.
+                </Text>
+              ) : (
+                <View
+                  style={[
+                    styles.metaTable,
+                    { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                  ]}>
+                  {visibleEvents.map((event) => (
+                    <View key={event.id} style={styles.eventRow}>
+                      <View
+                        style={[
+                          styles.eventPill,
+                          {
+                            backgroundColor:
+                              event.eventType === 'REMOVED'
+                                ? colors.warningSoft
+                                : event.eventType === 'UPDATED'
+                                  ? colors.accentSoft
+                                  : colors.successSoft,
+                          },
+                        ]}>
+                        <Text
+                          style={[
+                            Typography.caption,
+                            {
+                              fontSize: 11,
+                              fontWeight: '700',
+                              color:
+                                event.eventType === 'REMOVED'
+                                  ? colors.warning
+                                  : event.eventType === 'UPDATED'
+                                    ? colors.accent
+                                    : colors.success,
+                            },
+                          ]}>
+                          {event.eventType}
+                        </Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <Text style={[Typography.caption, { color: colors.textPrimary }]}>
+                          {formatFullTimestamp(event.eventTimestamp)}
+                        </Text>
+                        {event.removalReason ? (
+                          <Text
+                            style={[
+                              Typography.caption,
+                              { color: colors.textMuted, marginTop: 2 },
+                            ]}>
+                            Reason: {formatRemovalReason(event.removalReason)}
+                          </Text>
+                        ) : null}
+                      </View>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
+function MetadataRow({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: string;
+  mono?: boolean;
+}) {
+  const { colors } = useAppTheme();
+
+  return (
+    <View style={styles.metaRow}>
+      <Text style={[Typography.caption, { color: colors.textMuted, width: 102 }]}>
+        {label}
+      </Text>
+      <Text
+        selectable
+        style={[
+          mono ? Typography.mono : Typography.caption,
+          { color: colors.textPrimary, flex: 1, fontWeight: mono ? '400' : '500' },
+        ]}>
+        {value}
+      </Text>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  backdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    justifyContent: 'center',
+    padding: Spacing.md,
+  },
+  sheet: {
+    borderWidth: 1,
+    borderRadius: Radii.lg,
+    padding: Spacing.md,
+    maxHeight: '85%',
+    maxWidth: 560,
+    width: '100%',
+    alignSelf: 'center',
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  appHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    flex: 1,
+  },
+  headerActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  closeBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  bodyScroll: {
+    marginTop: Spacing.xs,
+  },
+  privacyNotice: {
+    marginTop: Spacing.xs,
+    borderWidth: 1,
+    borderRadius: Radii.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  section: {
+    marginTop: Spacing.md,
+  },
+  subBlock: {
+    marginTop: Spacing.sm,
+    borderWidth: 1,
+    borderRadius: Radii.sm,
+    padding: Spacing.sm,
+  },
+  metaTable: {
+    marginTop: Spacing.xs,
+    borderWidth: 1,
+    borderRadius: Radii.sm,
+    padding: Spacing.sm,
+    gap: Spacing.xs,
+  },
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.xs,
+  },
+  messageItem: {
+    gap: 2,
+    paddingBottom: Spacing.xs,
+  },
+  messageHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    gap: Spacing.xs,
+  },
+  eventRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.xs,
+  },
+  eventPill: {
+    paddingHorizontal: Spacing.xs,
+    paddingVertical: 2,
+    borderRadius: Radii.sm,
+    minWidth: 70,
+    alignItems: 'center',
+  },
+});

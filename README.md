@@ -1,56 +1,101 @@
-# Welcome to your Expo app 👋
+# X NotiSave
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+**Privacy-first, 100% offline, encrypted Android notification archiving app.**
 
-## Get started
+X NotiSave captures and preserves notifications across all installed applications on an Android device using a native Kotlin `NotificationListenerService` and an AES-256 SQLCipher-encrypted Room SQLite database with keys wrapped in Android Keystore — without cloud sync, analytics, or internet permissions.
 
-1. Install dependencies
+---
 
-   ```bash
-   npm install
-   ```
+## Features
 
-2. Start the app
+- **Universal Background Capture**: Intercepts `POSTED`, `UPDATED`, and `REMOVED` notification events via `NotificationListenerService` even when the UI is closed, with `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` rebind handling.
+- **Rich Extraction**: Preserves title, text, big text, text lines, subtext, summary, conversation title, `MessagingStyle` messages, sender, category, channel ID, group key, silent/ongoing/clearable/group-summary flags, and accurate Android removal reasons.
+- **Encrypted Local Storage**: Room SQLite (`version = 2`) backed by SQLCipher AES-256 (`SupportOpenHelperFactory`), with a 256-bit `SecureRandom` key wrapped by `AndroidKeyStore` (`AES/GCM/NoPadding`). Includes non-destructive `MIGRATION_1_2` and safe plaintext-to-encrypted migration.
+- **Search & Archive**: Date-grouped paginated archive (`SectionList`), global search (title, body, sender, conversation title, app), filters (app, preset/custom date range, event type), and newest/oldest sorting.
+- **Application Management**: Lists installed and monitored apps with real icons, inclusion/exclusion controls (preserving existing records), per-app preview masking, and per-app record deletion.
+- **Privacy & Retention**: Biometric / device-credential archive lock (`BiometricPrompt`), optional UI OTP masking, global preview hiding, explicit permanent record redaction, and `WorkManager` automatic retention (`Never`, `7`, `30`, `90`, `180` days).
+- **Storage & JSON Backup / Restore**: Encrypted database footprint metrics, confirmed cleanup actions, portable or password-encrypted JSON backups (`formatVersion: 1`, `PBKDF2WithHmacSHA256` + `AES/GCM/NoPadding`) via Android Storage Access Framework and Share Sheet, and duplicate-safe Merge / Replace import inside Room transactions.
+- **Offline Privacy**: Release Android manifest removes `INTERNET`, `ACCESS_NETWORK_STATE`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, and `SYSTEM_ALERT_WINDOW`, and disables Android Auto Backup (`android:allowBackup="false"`).
 
-   ```bash
-   npx expo start
-   ```
+---
 
-In the output, you'll find options to open the app in a
+## Tech Stack
 
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
+- **UI & Navigation**: React Native (`0.88.1`), Expo SDK 58 (`~58.1.1`), TypeScript (`strict: true`), Expo Router
+- **Native Android**: Kotlin (`NotificationListenerService`, `PackageManager`, `BiometricPrompt`, `WorkManager`, Storage Access Framework)
+- **Persistence & Crypto**: Android Room (`2.8.4`), SQLCipher (`4.6.1`), `AndroidKeyStore`, `PBKDF2WithHmacSHA256` + `AES/GCM/NoPadding`
+- **Bridge**: Expo Modules API (`modules/notification-bridge/`)
 
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
+---
 
-## Get a fresh project
+## Project Structure
 
-When you're ready, run:
-
-```bash
-npm run reset-project
+```text
+XNotiSave/
+  src/
+    app/                  # Expo Router screens ((tabs)/, onboarding, apps, privacy, storage, backup)
+    components/           # Reusable UI components & modals
+    constants/            # App metadata
+    hooks/                # Archive, permissions, app icons, theme, privacy hooks
+    services/             # Native bridge service wrappers
+    theme/                # Light & Dark tokens and ThemeProvider
+    types/                # Strict TypeScript domain models
+    utils/                # Date, redaction, formatting helpers
+  modules/
+    notification-bridge/  # Expo Module, Kotlin NotificationListenerService, Room DB, SQLCipher, Backup
+  plugins/                # Expo config plugin for offline Android manifest & release signing
+  docs/                   # Native architecture notes
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
+---
 
-### Other setup steps
+## Build & Run
 
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
+> **Note:** X NotiSave requires a custom Android development or release build (Expo Go does not include `NotificationListenerService` or custom Kotlin modules).
 
-## Learn more
+```bash
+# Install dependencies
+npm install
 
-To learn more about developing your project with Expo, look at the following resources:
+# TypeScript & ESLint verification
+npx tsc --noEmit
+npx eslint .
 
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
+# Generate native Android project via Expo Continuous Native Generation
+npx expo prebuild --platform android --clean
 
-## Join the community
+# Run Kotlin unit tests
+cd android
+ANDROID_HOME=~/Library/Android/sdk ./gradlew :xnotisave-notification-bridge:testDebugUnitTest
 
-Join our community of developers creating universal apps.
+# Build release APK
+ANDROID_HOME=~/Library/Android/sdk ./gradlew :app:assembleRelease
+```
 
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+### Release Signing (Never Commit Keys)
+Create a gitignored `android/keystore.properties` (or pass `XNOTISAVE_KEYSTORE_PATH`, `XNOTISAVE_KEYSTORE_PASSWORD`, `XNOTISAVE_KEY_ALIAS`, `XNOTISAVE_KEY_PASSWORD`):
+
+```properties
+storeFile=/absolute/path/to/release.keystore
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=YOUR_KEY_ALIAS
+keyPassword=YOUR_KEY_PASSWORD
+```
+
+### EAS Build
+```bash
+npx eas-cli@latest build --profile preview --platform android
+# or production APK:
+npx eas-cli@latest build --profile production --platform android
+```
+
+---
+
+## Documentation
+- [Native Android Architecture](./docs/NATIVE_ARCHITECTURE.md)
+- [Notification Bridge Module](./modules/notification-bridge/README.md)
+
+---
+
+## Author
+Created by **Aksh Patel** — [github.com/akshpatel10](https://github.com/akshpatel10)

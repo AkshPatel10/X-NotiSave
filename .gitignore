@@ -9,10 +9,20 @@ dist/
 web-build/
 expo-env.d.ts
 
-# Native
+# Native & Gradle build artifacts
 .kotlin/
+.gradle/
+local.properties
+modules/**/android/build/
+modules/**/android/.gradle/
+modules/**/android/.cxx/
 *.orig.*
+*.apk
+*.aab
+*.ap_
 *.jks
+*.keystore
+keystore.properties
 *.p8
 *.p12
 *.key

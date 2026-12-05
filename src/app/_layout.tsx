@@ -1,18 +1,55 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
+import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import React, { useEffect } from 'react';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { ArchiveLockOverlay } from '@/components/ArchiveLockOverlay';
+import { AppLaunchProvider, useAppLaunchState } from '@/hooks/useAppLaunchState';
+import { useAppTheme } from '@/hooks/useAppTheme';
+import { PrivacySettingsProvider } from '@/hooks/usePrivacySettings';
+import { AppThemeProvider } from '@/theme/ThemeProvider';
 
-SplashScreen.preventAutoHideAsync();
+void SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+function RootNavigator() {
+  const { resolvedScheme } = useAppTheme();
+  const { hasCompletedOnboarding } = useAppLaunchState();
+
+  useEffect(() => {
+    void SplashScreen.hideAsync();
+  }, []);
+
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <>
+      <StatusBar style={resolvedScheme === 'dark' ? 'light' : 'dark'} />
+      <Stack screenOptions={{ headerShown: false, animation: 'fade' }}>
+        <Stack.Protected guard={hasCompletedOnboarding}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="apps" />
+          <Stack.Screen name="privacy" />
+          <Stack.Screen name="storage" />
+          <Stack.Screen name="backup" />
+        </Stack.Protected>
+        <Stack.Protected guard={!hasCompletedOnboarding}>
+          <Stack.Screen name="onboarding" />
+        </Stack.Protected>
+      </Stack>
+      {hasCompletedOnboarding ? <ArchiveLockOverlay /> : null}
+    </>
+  );
+}
+
+export default function RootLayout() {
+  return (
+    <SafeAreaProvider>
+      <AppThemeProvider>
+        <AppLaunchProvider>
+          <PrivacySettingsProvider>
+            <RootNavigator />
+          </PrivacySettingsProvider>
+        </AppLaunchProvider>
+      </AppThemeProvider>
+    </SafeAreaProvider>
   );
 }

@@ -1,0 +1,52 @@
+buildscript {
+  dependencies {
+    classpath "com.google.devtools.ksp:symbol-processing-gradle-plugin:${rootProject["kspVersion"]}"
+  }
+}
+
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+apply plugin: 'com.google.devtools.ksp'
+
+group = 'com.xnotisave.bridge'
+version = '1.0.0'
+
+expoModule {
+  canBePublished false
+}
+
+android {
+  namespace "com.xnotisave.bridge"
+
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+    consumerProguardFiles("proguard-rules.pro")
+  }
+}
+
+ksp {
+  arg("room.schemaLocation", "$projectDir/schemas")
+  arg("room.incremental", "true")
+}
+
+dependencies {
+  def ROOM_VERSION = "2.8.4"
+
+  implementation "androidx.room:room-runtime:${ROOM_VERSION}"
+  implementation "androidx.room:room-ktx:${ROOM_VERSION}"
+  ksp "androidx.room:room-compiler:${ROOM_VERSION}"
+
+  implementation "net.zetetic:sqlcipher-android:4.6.1"
+  implementation "androidx.sqlite:sqlite-ktx:2.5.0"
+  implementation "androidx.biometric:biometric:1.1.0"
+  implementation "androidx.work:work-runtime-ktx:2.10.0"
+
+  implementation "androidx.core:core-ktx:1.16.0"
+  implementation "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2"
+
+  testImplementation "junit:junit:4.13.2"
+}
