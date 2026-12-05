@@ -1,11 +1,12 @@
 import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { Alert, AppState, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AppState, Linking, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { SettingRow } from '@/components/SettingRow';
 import { ThemeSegmentedControl } from '@/components/ThemeSegmentedControl';
 import { APP_META } from '@/constants/appMeta';
+import { useAppDialog } from '@/hooks/useAppDialog';
 import { useAppLaunchState } from '@/hooks/useAppLaunchState';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useNotificationPermission } from '@/hooks/useNotificationPermission';
@@ -30,6 +31,7 @@ const EMPTY_STATS: StorageStats = {
 
 export default function SettingsScreen() {
   const { colors } = useAppTheme();
+  const { showAlert } = useAppDialog();
   const { resetOnboarding } = useAppLaunchState();
   const { status, openSettings } = useNotificationPermission();
   const { privacySettings, databaseSecurity } = usePrivacySettings();
@@ -60,12 +62,14 @@ export default function SettingsScreen() {
   const handleOpenNotificationSettings = async () => {
     const result = await openSettings();
     if (!result.opened) {
-      Alert.alert(
-        'Android Settings Unavailable',
-        result.reason === 'unsupported_platform'
-          ? 'Android Notification Access settings only exist on Android devices.'
-          : 'Native module NotificationBridge is not linked in this runtime. Install the Android APK build.',
-      );
+      showAlert({
+        title: 'Android Settings Unavailable',
+        message:
+          result.reason === 'unsupported_platform'
+            ? 'Android Notification Access settings only exist on Android devices.'
+            : 'Native module NotificationBridge is not linked in this runtime. Install the Android APK build.',
+        tone: 'warning',
+      });
     }
   };
 
@@ -261,7 +265,11 @@ export default function SettingsScreen() {
               availabilityLabel="GitHub"
               onPress={() => {
                 void Linking.openURL(APP_META.githubUrl).catch(() => {
-                  Alert.alert('Unable to Open Link', APP_META.githubUrl);
+                  showAlert({
+                    title: 'Unable to Open Link',
+                    message: APP_META.githubUrl,
+                    tone: 'warning',
+                  });
                 });
               }}
             />

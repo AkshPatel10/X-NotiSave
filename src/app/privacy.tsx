@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useState } from 'react';
 import {
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -12,6 +11,7 @@ import {
 } from 'react-native';
 
 import { ScreenContainer } from '@/components/ScreenContainer';
+import { useAppDialog } from '@/hooks/useAppDialog';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { usePrivacySettings } from '@/hooks/usePrivacySettings';
 import { notificationArchiveService } from '@/services/notificationArchiveService';
@@ -29,6 +29,7 @@ const RETENTION_OPTIONS: { label: string; value: RetentionDays }[] = [
 
 export default function PrivacySecurityScreen() {
   const { colors } = useAppTheme();
+  const { showAlert } = useAppDialog();
   const {
     privacySettings,
     databaseSecurity,
@@ -41,10 +42,11 @@ export default function PrivacySecurityScreen() {
 
   const handleToggleBiometricLock = async (enable: boolean) => {
     if (!isNativeLinked) {
-      Alert.alert(
-        'Android Build Required',
-        'Biometric archive protection requires the native Android APK build.',
-      );
+      showAlert({
+        title: 'Android Build Required',
+        message: 'Biometric archive protection requires the native Android APK build.',
+        tone: 'warning',
+      });
       return;
     }
 
@@ -55,7 +57,11 @@ export default function PrivacySecurityScreen() {
 
     const avail = await notificationArchiveService.checkBiometricAvailability();
     if (!avail.available) {
-      Alert.alert('Device Lock Unavailable', avail.reason);
+      showAlert({
+        title: 'Device Lock Unavailable',
+        message: avail.reason,
+        tone: 'warning',
+      });
       return;
     }
 
@@ -66,16 +72,21 @@ export default function PrivacySecurityScreen() {
     if (auth.authenticated) {
       await updatePrivacySettings({ biometricLockEnabled: true });
     } else if (auth.errorMessage) {
-      Alert.alert('Verification Failed', auth.errorMessage);
+      showAlert({
+        title: 'Verification Failed',
+        message: auth.errorMessage,
+        tone: 'danger',
+      });
     }
   };
 
   const handleRunCleanup = async () => {
     if (privacySettings.retentionDays === 0) {
-      Alert.alert(
-        'Retention Disabled',
-        'Select a retention window (7 to 180 days) before running automatic cleanup.',
-      );
+      showAlert({
+        title: 'Retention Disabled',
+        message: 'Select a retention window (7 to 180 days) before running automatic cleanup.',
+        tone: 'info',
+      });
       return;
     }
 
@@ -83,10 +94,11 @@ export default function PrivacySecurityScreen() {
     try {
       const removed = await notificationArchiveService.runRetentionCleanupNow();
       await refreshSecurityAndPrivacy();
-      Alert.alert(
-        'Retention Cleanup Complete',
-        `Removed ${removed} inactive archived ${removed === 1 ? 'record' : 'records'} older than ${privacySettings.retentionDays} days.`,
-      );
+      showAlert({
+        title: 'Retention Cleanup Complete',
+        message: `Removed ${removed} inactive archived ${removed === 1 ? 'record' : 'records'} older than ${privacySettings.retentionDays} days.`,
+        tone: 'success',
+      });
     } finally {
       setIsRunningCleanup(false);
     }

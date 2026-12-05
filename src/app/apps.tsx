@@ -3,7 +3,6 @@ import { router } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Pressable,
   StyleSheet,
@@ -16,6 +15,7 @@ import {
 import { AppIconBadge } from '@/components/AppIconBadge';
 import { EmptyState } from '@/components/EmptyState';
 import { ScreenContainer } from '@/components/ScreenContainer';
+import { useAppDialog } from '@/hooks/useAppDialog';
 import { useAppIcons } from '@/hooks/useAppIcons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { notificationArchiveService } from '@/services/notificationArchiveService';
@@ -24,6 +24,7 @@ import { MonitoredAppRecord } from '@/types/notification';
 
 export default function ApplicationManagementScreen() {
   const { colors } = useAppTheme();
+  const { showConfirm } = useAppDialog();
   const [apps, setApps] = useState<MonitoredAppRecord[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(true);
@@ -105,21 +106,16 @@ export default function ApplicationManagementScreen() {
 
   const handleDeleteAppRecords = (app: MonitoredAppRecord) => {
     if (app.notificationCount === 0) return;
-    Alert.alert(
-      `Delete ${app.appName} Records`,
-      `Delete all ${app.notificationCount} archived notifications from ${app.appName}? Your inclusion/exclusion preference will be preserved.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete Records',
-          style: 'destructive',
-          onPress: async () => {
-            await notificationArchiveService.deleteNotificationsByPackage(app.packageName);
-            await loadApps();
-          },
-        },
-      ],
-    );
+    showConfirm({
+      title: `Delete ${app.appName} Records`,
+      message: `Delete all ${app.notificationCount} archived notifications from ${app.appName}? Your inclusion/exclusion preference will be preserved.`,
+      tone: 'danger',
+      confirmLabel: 'Delete Records',
+      onConfirm: async () => {
+        await notificationArchiveService.deleteNotificationsByPackage(app.packageName);
+        await loadApps();
+      },
+    });
   };
 
   return (

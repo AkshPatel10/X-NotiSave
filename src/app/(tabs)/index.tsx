@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
-  Alert,
   Image,
   Pressable,
   RefreshControl,
@@ -20,6 +19,7 @@ import { PermissionStatusCard } from '@/components/PermissionStatusCard';
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { SectionHeader } from '@/components/SectionHeader';
 import { APP_META } from '@/constants/appMeta';
+import { useAppDialog } from '@/hooks/useAppDialog';
 import { useAppIcons } from '@/hooks/useAppIcons';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { useNotificationArchive } from '@/hooks/useNotificationArchive';
@@ -31,6 +31,7 @@ import { formatBytes } from '@/utils/appPresentation';
 
 export default function DashboardScreen() {
   const { colors } = useAppTheme();
+  const { showAlert } = useAppDialog();
   const { status, refresh: refreshPermission, openSettings } = useNotificationPermission();
   const { databaseSecurity, refreshSecurityAndPrivacy } = usePrivacySettings();
   const {
@@ -55,12 +56,14 @@ export default function DashboardScreen() {
   const handlePermissionAction = async () => {
     const result = await openSettings();
     if (!result.opened) {
-      Alert.alert(
-        'Android Development Build Required',
-        result.reason === 'unsupported_platform'
-          ? 'Android Notification Access can only be opened on an Android device.'
-          : 'Native module NotificationBridge is not linked in this runtime. Install the Android APK build.',
-      );
+      showAlert({
+        title: 'Android Development Build Required',
+        message:
+          result.reason === 'unsupported_platform'
+            ? 'Android Notification Access can only be opened on an Android device.'
+            : 'Native module NotificationBridge is not linked in this runtime. Install the Android APK build.',
+        tone: 'warning',
+      });
     }
   };
 

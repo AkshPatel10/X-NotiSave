@@ -3,7 +3,6 @@ import { router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -15,6 +14,7 @@ import {
 import { CustomDateRangeModal } from '@/components/CustomDateRangeModal';
 import { FilterChip } from '@/components/FilterChip';
 import { ScreenContainer } from '@/components/ScreenContainer';
+import { useAppDialog } from '@/hooks/useAppDialog';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { notificationArchiveService } from '@/services/notificationArchiveService';
 import { Radii, Spacing, Typography } from '@/theme/tokens';
@@ -49,6 +49,7 @@ function buildDefaultFileName(encrypted: boolean): string {
 
 export default function BackupRestoreScreen() {
   const { colors } = useAppTheme();
+  const { showAlert, showConfirm } = useAppDialog();
   const isNativeLinked = notificationArchiveService.isNativeLinked();
 
   const [apps, setApps] = useState<MonitoredAppRecord[]>([]);
@@ -99,10 +100,11 @@ export default function BackupRestoreScreen() {
     password: string | null;
   } => {
     if (!allAppsSelected && selectedPackages.length === 0) {
-      Alert.alert(
-        'Select Applications',
-        'Choose at least one application or select "All Apps" to export.',
-      );
+      showAlert({
+        title: 'Select Applications',
+        message: 'Choose at least one application or select "All Apps" to export.',
+        tone: 'warning',
+      });
       return {
         ok: false,
         packageNames: null,
@@ -114,10 +116,11 @@ export default function BackupRestoreScreen() {
 
     if (encryptExport) {
       if (exportPassword.length < 6) {
-        Alert.alert(
-          'Password Too Short',
-          'Encrypted backup password must be at least 6 characters.',
-        );
+        showAlert({
+          title: 'Password Too Short',
+          message: 'Encrypted backup password must be at least 6 characters.',
+          tone: 'warning',
+        });
         return {
           ok: false,
           packageNames: null,
@@ -127,7 +130,11 @@ export default function BackupRestoreScreen() {
         };
       }
       if (exportPassword !== exportConfirmPassword) {
-        Alert.alert('Password Mismatch', 'Backup passwords do not match.');
+        showAlert({
+          title: 'Password Mismatch',
+          message: 'Backup passwords do not match.',
+          tone: 'warning',
+        });
         return {
           ok: false,
           packageNames: null,
@@ -155,7 +162,11 @@ export default function BackupRestoreScreen() {
 
   const handleSaveExport = async () => {
     if (!isNativeLinked) {
-      Alert.alert('Android Build Required', 'JSON export requires the Android build.');
+      showAlert({
+        title: 'Android Build Required',
+        message: 'JSON export requires the Android build.',
+        tone: 'warning',
+      });
       return;
     }
     const opts = validateExportOptions();
@@ -175,7 +186,7 @@ export default function BackupRestoreScreen() {
         setLastExportResult(res);
       }
       if (res.error) {
-        Alert.alert('Export Failed', res.error);
+        showAlert({ title: 'Export Failed', message: res.error, tone: 'danger' });
       }
     } finally {
       setIsExporting(false);
@@ -184,7 +195,11 @@ export default function BackupRestoreScreen() {
 
   const handleShareExport = async () => {
     if (!isNativeLinked) {
-      Alert.alert('Android Build Required', 'Backup sharing requires the Android build.');
+      showAlert({
+        title: 'Android Build Required',
+        message: 'Backup sharing requires the Android build.',
+        tone: 'warning',
+      });
       return;
     }
     const opts = validateExportOptions();
@@ -202,7 +217,7 @@ export default function BackupRestoreScreen() {
       });
       setLastExportResult(res);
       if (res.error) {
-        Alert.alert('Share Failed', res.error);
+        showAlert({ title: 'Share Failed', message: res.error, tone: 'danger' });
       }
     } finally {
       setIsExporting(false);
@@ -222,13 +237,21 @@ export default function BackupRestoreScreen() {
 
   const handlePickBackup = async () => {
     if (!isNativeLinked) {
-      Alert.alert('Android Build Required', 'Backup import requires the Android build.');
+      showAlert({
+        title: 'Android Build Required',
+        message: 'Backup import requires the Android build.',
+        tone: 'warning',
+      });
       return;
     }
     const picked = await notificationArchiveService.pickBackupFile();
     if (picked.cancelled || !picked.uri) {
       if (picked.error) {
-        Alert.alert('File Picker Error', picked.error);
+        showAlert({
+          title: 'File Picker Error',
+          message: picked.error,
+          tone: 'danger',
+        });
       }
       return;
     }
@@ -259,7 +282,11 @@ export default function BackupRestoreScreen() {
         const refreshedApps = await notificationArchiveService.getApplicationList();
         setApps(refreshedApps);
       } else if (result.error) {
-        Alert.alert('Import Failed', result.error);
+        showAlert({
+          title: 'Import Failed',
+          message: result.error,
+          tone: 'danger',
+        });
       }
     } finally {
       setIsImporting(false);
@@ -269,18 +296,15 @@ export default function BackupRestoreScreen() {
   const handleConfirmImport = () => {
     if (!importPreview?.valid) return;
     if (importMode === 'replace') {
-      Alert.alert(
-        'Replace Entire Local Archive?',
-        `This will delete all existing notifications, events, and messages on this device and replace them with ${importPreview.totalRecordsInFile} records from the backup file.`,
-        [
-          { text: 'Cancel', style: 'cancel' },
-          {
-            text: 'Replace Archive',
-            style: 'destructive',
-            onPress: () => void executeImport(),
-          },
-        ],
-      );
+      showConfirm({
+        title: 'Replace Entire Local Archive?',
+        message: `This will delete all existing notifications, events, and messages on this device and replace them with ${importPreview.totalRecordsInFile} records from the backup file.`,
+        tone: 'danger',
+        confirmLabel: 'Replace Archive',
+        onConfirm: async () => {
+          await executeImport();
+        },
+      });
       return;
     }
     void executeImport();

@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   Modal,
   Pressable,
   ScrollView,
@@ -11,6 +10,7 @@ import {
   View,
 } from 'react-native';
 
+import { AppDialogCard, AppDialogConfig } from '@/components/AppDialog';
 import { AppIconBadge } from '@/components/AppIconBadge';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { usePrivacySettings } from '@/hooks/usePrivacySettings';
@@ -46,6 +46,7 @@ export function NotificationDetailModal({
   const [events, setEvents] = useState<NotificationEventRecord[]>([]);
   const [messages, setMessages] = useState<NotificationMessageRecord[]>([]);
   const [revealOriginal, setRevealOriginal] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<AppDialogConfig | null>(null);
 
   useEffect(() => {
     if (!record) {
@@ -87,49 +88,43 @@ export function NotificationDetailModal({
   });
 
   const handleDelete = () => {
-    Alert.alert(
-      'Delete Archived Notification',
-      'Remove this notification record, its extracted messages, and its event timeline from the encrypted database?',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            const deleted = await notificationArchiveService.deleteNotification(record.id);
-            if (deleted) {
-              onDeleted?.(record.id);
-              onChanged?.();
-              onClose();
-            }
-          },
-        },
-      ],
-    );
+    setConfirmDialog({
+      title: 'Delete Archived Notification',
+      message:
+        'Remove this notification record, its extracted messages, and its event timeline from the encrypted database?',
+      tone: 'danger',
+      confirmLabel: 'Delete',
+      showCancel: true,
+      onConfirm: async () => {
+        const deleted = await notificationArchiveService.deleteNotification(record.id);
+        if (deleted) {
+          onDeleted?.(record.id);
+          onChanged?.();
+          onClose();
+        }
+      },
+    });
   };
 
   const handlePermanentRedaction = () => {
     if (record.isPermanentlyRedacted) return;
-    Alert.alert(
-      'Permanently Redact Record',
-      'Overwrite title, body, sender, and message texts in the encrypted database with "[Permanently redacted]"? This cannot be undone.',
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Permanently Redact',
-          style: 'destructive',
-          onPress: async () => {
-            const ok = await notificationArchiveService.permanentlyRedactNotification(
-              record.id,
-            );
-            if (ok) {
-              onChanged?.();
-              onClose();
-            }
-          },
-        },
-      ],
-    );
+    setConfirmDialog({
+      title: 'Permanently Redact Record',
+      message:
+        'Overwrite title, body, sender, and message texts in the encrypted database with "[Permanently redacted]"? This cannot be undone.',
+      tone: 'danger',
+      confirmLabel: 'Permanently Redact',
+      showCancel: true,
+      onConfirm: async () => {
+        const ok = await notificationArchiveService.permanentlyRedactNotification(
+          record.id,
+        );
+        if (ok) {
+          onChanged?.();
+          onClose();
+        }
+      },
+    });
   };
 
   return (
@@ -427,6 +422,14 @@ export function NotificationDetailModal({
             </View>
           </ScrollView>
         </View>
+        {confirmDialog ? (
+          <View style={StyleSheet.absoluteFill}>
+            <AppDialogCard
+              {...confirmDialog}
+              onDismiss={() => setConfirmDialog(null)}
+            />
+          </View>
+        ) : null}
       </View>
     </Modal>
   );

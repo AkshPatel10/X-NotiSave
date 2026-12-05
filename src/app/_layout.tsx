@@ -5,6 +5,7 @@ import React, { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { ArchiveLockOverlay } from '@/components/ArchiveLockOverlay';
+import { AppDialogProvider } from '@/hooks/useAppDialog';
 import { AppLaunchProvider, useAppLaunchState } from '@/hooks/useAppLaunchState';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { PrivacySettingsProvider } from '@/hooks/usePrivacySettings';
@@ -46,7 +47,9 @@ export default function RootLayout() {
       <AppThemeProvider>
         <AppLaunchProvider>
           <PrivacySettingsProvider>
-            <RootNavigator />
+            <AppDialogProvider>
+              <RootNavigator />
+            </AppDialogProvider>
           </PrivacySettingsProvider>
         </AppLaunchProvider>
       </AppThemeProvider>

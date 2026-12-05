@@ -2,7 +2,6 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  Alert,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,6 +12,7 @@ import {
 
 import { ScreenContainer } from '@/components/ScreenContainer';
 import { SettingRow } from '@/components/SettingRow';
+import { useAppDialog } from '@/hooks/useAppDialog';
 import { useAppTheme } from '@/hooks/useAppTheme';
 import { notificationArchiveService } from '@/services/notificationArchiveService';
 import { Radii, Spacing, Typography } from '@/theme/tokens';
@@ -37,6 +37,7 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 export default function StorageManagementScreen() {
   const { colors } = useAppTheme();
+  const { showAlert, showConfirm } = useAppDialog();
   const [stats, setStats] = useState<StorageStats>(EMPTY_STATS);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
@@ -69,43 +70,41 @@ export default function StorageManagementScreen() {
   const confirmDeleteOlderThan = (days: number) => {
     if (!isNativeLinked) return;
     const cutoff = Date.now() - days * ONE_DAY_MS;
-    Alert.alert(
-      `Delete Records Older Than ${days} Days`,
-      `Permanently remove all archived notifications updated more than ${days} days ago?`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Delete',
-          style: 'destructive',
-          onPress: async () => {
-            const count =
-              await notificationArchiveService.deleteNotificationsOlderThan(cutoff);
-            await reloadStats();
-            Alert.alert('Cleanup Complete', `Deleted ${count} archived notifications.`);
-          },
-        },
-      ],
-    );
+    showConfirm({
+      title: `Delete Records Older Than ${days} Days`,
+      message: `Permanently remove all archived notifications updated more than ${days} days ago?`,
+      tone: 'danger',
+      confirmLabel: 'Delete',
+      onConfirm: async () => {
+        const count =
+          await notificationArchiveService.deleteNotificationsOlderThan(cutoff);
+        await reloadStats();
+        showAlert({
+          title: 'Cleanup Complete',
+          message: `Deleted ${count} archived notifications.`,
+          tone: 'success',
+        });
+      },
+    });
   };
 
   const confirmClearAll = () => {
     if (!isNativeLinked) return;
-    Alert.alert(
-      'Clear Entire Archive',
-      `Delete all ${stats.recordCount} archived notifications, ${stats.eventCount} events, and ${stats.messageCount} messages? Your app exclusion rules will remain intact.`,
-      [
-        { text: 'Cancel', style: 'cancel' },
-        {
-          text: 'Clear Everything',
-          style: 'destructive',
-          onPress: async () => {
-            const count = await notificationArchiveService.clearAllNotifications();
-            await reloadStats();
-            Alert.alert('Archive Cleared', `Removed ${count} notification records.`);
-          },
-        },
-      ],
-    );
+    showConfirm({
+      title: 'Clear Entire Archive',
+      message: `Delete all ${stats.recordCount} archived notifications, ${stats.eventCount} events, and ${stats.messageCount} messages? Your app exclusion rules will remain intact.`,
+      tone: 'danger',
+      confirmLabel: 'Clear Everything',
+      onConfirm: async () => {
+        const count = await notificationArchiveService.clearAllNotifications();
+        await reloadStats();
+        showAlert({
+          title: 'Archive Cleared',
+          message: `Removed ${count} notification records.`,
+          tone: 'success',
+        });
+      },
+    });
   };
 
   return (
