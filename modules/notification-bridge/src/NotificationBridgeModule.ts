@@ -563,6 +563,8 @@ export const NotificationBridge = {
         duplicateEventsCount: 0,
         totalMessagesInFile: 0,
         appsCount: 0,
+        excludedAppsCount: 0,
+        maskedAppsCount: 0,
         skippedInvalidCount: 0,
       };
     }
@@ -584,6 +586,8 @@ export const NotificationBridge = {
         duplicateEventsCount: 0,
         totalMessagesInFile: 0,
         appsCount: 0,
+        excludedAppsCount: 0,
+        maskedAppsCount: 0,
         skippedInvalidCount: 0,
       };
     }
@@ -604,6 +608,7 @@ export const NotificationBridge = {
         importedEvents: 0,
         skippedDuplicateEvents: 0,
         importedMessages: 0,
+        restoredAppRulesCount: 0,
         skippedInvalidCount: 0,
       };
     }
@@ -619,6 +624,7 @@ export const NotificationBridge = {
         importedEvents: 0,
         skippedDuplicateEvents: 0,
         importedMessages: 0,
+        restoredAppRulesCount: 0,
         skippedInvalidCount: 0,
       };
     }

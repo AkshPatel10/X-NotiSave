@@ -26,6 +26,12 @@ interface MonitoredAppDao {
   @Insert(onConflict = OnConflictStrategy.IGNORE)
   fun insertIfAbsent(app: MonitoredAppEntity): Long
 
+  @Insert(onConflict = OnConflictStrategy.REPLACE)
+  fun upsert(app: MonitoredAppEntity)
+
+  @Query("DELETE FROM monitored_apps")
+  fun clearAll(): Int
+
   @Query(
     """
     UPDATE monitored_apps

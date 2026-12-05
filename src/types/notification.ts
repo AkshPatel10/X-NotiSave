@@ -180,6 +180,8 @@ export interface BackupPreviewResult {
   duplicateEventsCount: number;
   totalMessagesInFile: number;
   appsCount: number;
+  excludedAppsCount: number;
+  maskedAppsCount: number;
   skippedInvalidCount: number;
 }
 
@@ -192,5 +194,6 @@ export interface BackupImportResult {
   importedEvents: number;
   skippedDuplicateEvents: number;
   importedMessages: number;
+  restoredAppRulesCount: number;
   skippedInvalidCount: number;
 }

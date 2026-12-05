@@ -724,6 +724,8 @@ class NotificationBridgeModule : Module() {
         "duplicateEventsCount" to preview.duplicateEventsCount,
         "totalMessagesInFile" to preview.totalMessagesInFile,
         "appsCount" to preview.appsCount,
+        "excludedAppsCount" to preview.excludedAppsCount,
+        "maskedAppsCount" to preview.maskedAppsCount,
         "skippedInvalidCount" to preview.skippedInvalidCount
       )
     }
@@ -740,6 +742,7 @@ class NotificationBridgeModule : Module() {
         "importedEvents" to res.importedEvents,
         "skippedDuplicateEvents" to res.skippedDuplicateEvents,
         "importedMessages" to res.importedMessages,
+        "restoredAppRulesCount" to res.restoredAppRulesCount,
         "skippedInvalidCount" to res.skippedInvalidCount
       )
     }

@@ -189,6 +189,8 @@ export interface NativeBackupPreviewResult {
   duplicateEventsCount: number;
   totalMessagesInFile: number;
   appsCount: number;
+  excludedAppsCount: number;
+  maskedAppsCount: number;
   skippedInvalidCount: number;
 }
 
@@ -201,5 +203,6 @@ export interface NativeBackupImportResult {
   importedEvents: number;
   skippedDuplicateEvents: number;
   importedMessages: number;
+  restoredAppRulesCount: number;
   skippedInvalidCount: number;
 }

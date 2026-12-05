@@ -42,6 +42,8 @@ data class BackupPreviewResult(
   val duplicateEventsCount: Int,
   val totalMessagesInFile: Int,
   val appsCount: Int,
+  val excludedAppsCount: Int,
+  val maskedAppsCount: Int,
   val skippedInvalidCount: Int
 )
 
@@ -54,6 +56,7 @@ data class BackupImportResult(
   val importedEvents: Int,
   val skippedDuplicateEvents: Int,
   val importedMessages: Int,
+  val restoredAppRulesCount: Int,
   val skippedInvalidCount: Int
 )
 
@@ -155,6 +158,8 @@ object BackupManager {
           duplicateEventsCount = 0,
           totalMessagesInFile = 0,
           appsCount = 0,
+          excludedAppsCount = 0,
+          maskedAppsCount = 0,
           skippedInvalidCount = 0
         )
       }
@@ -228,6 +233,8 @@ object BackupManager {
         duplicateEventsCount = dupEvents,
         totalMessagesInFile = parsed.messages.size,
         appsCount = parsed.apps.size,
+        excludedAppsCount = parsed.apps.count { it.isExcluded },
+        maskedAppsCount = parsed.apps.count { it.redactPreviews },
         skippedInvalidCount = parsed.skippedInvalidCount
       )
     } catch (t: Throwable) {
@@ -247,6 +254,8 @@ object BackupManager {
         duplicateEventsCount = 0,
         totalMessagesInFile = 0,
         appsCount = 0,
+        excludedAppsCount = 0,
+        maskedAppsCount = 0,
         skippedInvalidCount = 0
       )
     }
@@ -269,6 +278,7 @@ object BackupManager {
       var importedEvents = 0
       var skippedDuplicateEvents = 0
       var importedMessages = 0
+      var restoredAppRulesCount = 0
 
       db.runInTransaction {
         val appDao = db.monitoredAppDao()
@@ -280,9 +290,11 @@ object BackupManager {
           messageDao.clearAll()
           eventDao.clearAll()
           recordDao.clearAll()
+          appDao.clearAll()
 
           for (app in parsed.apps) {
-            appDao.insertIfAbsent(app)
+            appDao.upsert(app)
+            restoredAppRulesCount += 1
           }
           for (rec in parsed.records) {
             ensureAppExists(appDao, rec)
@@ -303,9 +315,32 @@ object BackupManager {
             }
           }
         } else {
-          // Merge mode: never overwrite existing records
+          // Merge mode: never overwrite existing records; preserve/apply app exclusion & preview rules
           for (app in parsed.apps) {
-            appDao.insertIfAbsent(app)
+            val existingApp = appDao.getByPackageName(app.packageName)
+            if (existingApp == null) {
+              appDao.insertIfAbsent(app)
+              restoredAppRulesCount += 1
+            } else {
+              val mergedExcluded = existingApp.isExcluded || app.isExcluded
+              val mergedRedact = existingApp.redactPreviews || app.redactPreviews
+              val mergedLastAt = maxOf(existingApp.lastNotificationAt, app.lastNotificationAt)
+              if (
+                mergedExcluded != existingApp.isExcluded ||
+                mergedRedact != existingApp.redactPreviews ||
+                mergedLastAt != existingApp.lastNotificationAt
+              ) {
+                appDao.upsert(
+                  existingApp.copy(
+                    appName = existingApp.appName.ifBlank { app.appName },
+                    isExcluded = mergedExcluded,
+                    redactPreviews = mergedRedact,
+                    lastNotificationAt = mergedLastAt
+                  )
+                )
+              }
+              restoredAppRulesCount += 1
+            }
           }
 
           val existingIdentities = recordDao.getAllIdentities()
@@ -394,6 +429,7 @@ object BackupManager {
         importedEvents = importedEvents,
         skippedDuplicateEvents = skippedDuplicateEvents,
         importedMessages = importedMessages,
+        restoredAppRulesCount = restoredAppRulesCount,
         skippedInvalidCount = parsed.skippedInvalidCount
       )
     } catch (t: Throwable) {
@@ -407,6 +443,7 @@ object BackupManager {
         importedEvents = 0,
         skippedDuplicateEvents = 0,
         importedMessages = 0,
+        restoredAppRulesCount = 0,
         skippedInvalidCount = 0
       )
     }
@@ -469,6 +506,8 @@ object BackupManager {
         "counts",
         JSONObject()
           .put("apps", exportedApps.size)
+          .put("excludedApps", exportedApps.count { it.isExcluded })
+          .put("maskedPreviewApps", exportedApps.count { it.redactPreviews })
           .put("records", records.size)
           .put("events", events.size)
           .put("messages", messages.size)

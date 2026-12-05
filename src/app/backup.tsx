@@ -649,7 +649,9 @@ export default function BackupRestoreScreen() {
                   {importPreview.duplicateEventsCount} duplicate)
                 </Text>
                 <Text style={[Typography.body, { color: colors.textPrimary }]}>
-                  Messages: {importPreview.totalMessagesInFile} • Apps: {importPreview.appsCount}
+                  Messages: {importPreview.totalMessagesInFile} • App Rules:{' '}
+                  {importPreview.appsCount} ({importPreview.excludedAppsCount} excluded,{' '}
+                  {importPreview.maskedAppsCount} preview-masked)
                 </Text>
                 {importPreview.skippedInvalidCount > 0 ? (
                   <Text style={[Typography.caption, { color: colors.warning, marginTop: 4 }]}>
@@ -737,7 +739,8 @@ export default function BackupRestoreScreen() {
                 Imported {lastImportResult.importedRecords} records (skipped{' '}
                 {lastImportResult.skippedDuplicateRecords} duplicates),{' '}
                 {lastImportResult.importedEvents} events,{' '}
-                {lastImportResult.importedMessages} messages.
+                {lastImportResult.importedMessages} messages,{' '}
+                {lastImportResult.restoredAppRulesCount} app rules.
               </Text>
             </View>
           ) : null}
