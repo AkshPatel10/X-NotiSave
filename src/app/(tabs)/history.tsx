@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import React, { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  FlatList,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -12,6 +13,10 @@ import {
   View,
 } from 'react-native';
 
+import {
+  AppNotificationGroup,
+  AppNotificationGroupCard,
+} from '@/components/AppNotificationGroupCard';
 import { CustomDateRangeModal } from '@/components/CustomDateRangeModal';
 import { EmptyState } from '@/components/EmptyState';
 import { FilterChip } from '@/components/FilterChip';
@@ -28,6 +33,8 @@ import {
   EventTypeFilter,
   NotificationRecord,
 } from '@/types/notification';
+
+type HistoryViewMode = 'timeline' | 'by_app';
 
 const DATE_OPTIONS: { label: string; value: DateFilterOption }[] = [
   { label: 'All Dates', value: 'all' },
@@ -79,6 +86,9 @@ export default function HistoryScreen() {
   const [selectedRecord, setSelectedRecord] = useState<NotificationRecord | null>(null);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
   const [customDateOpen, setCustomDateOpen] = useState(false);
+  const [filtersExpanded, setFiltersExpanded] = useState(false);
+  const [viewMode, setViewMode] = useState<HistoryViewMode>('timeline');
+  const [expandedPackages, setExpandedPackages] = useState<Record<string, boolean>>({});
 
   const packageNames = useMemo(
     () => records.map((item) => item.packageName),
@@ -86,12 +96,40 @@ export default function HistoryScreen() {
   );
   const iconsByPackage = useAppIcons(packageNames);
 
+  const hasChipFilters =
+    selectedPackage !== 'all' || dateRange !== 'all' || eventType !== 'ALL';
+
   const hasActiveFilters =
-    searchQuery.trim().length > 0 ||
-    selectedPackage !== 'all' ||
-    dateRange !== 'all' ||
-    eventType !== 'ALL' ||
-    sortOrder !== 'newest';
+    searchQuery.trim().length > 0 || hasChipFilters || sortOrder !== 'newest';
+
+  const appGroups: AppNotificationGroup[] = useMemo(() => {
+    const groups: AppNotificationGroup[] = [];
+    const indexByPackage = new Map<string, number>();
+
+    for (const item of records) {
+      const idx = indexByPackage.get(item.packageName);
+      if (idx === undefined) {
+        indexByPackage.set(item.packageName, groups.length);
+        groups.push({
+          packageName: item.packageName,
+          appName: item.appName,
+          items: [item],
+          leadTimestamp: item.postedAt,
+        });
+      } else {
+        groups[idx].items.push(item);
+      }
+    }
+
+    return groups;
+  }, [records]);
+
+  const togglePackageExpanded = (packageName: string) => {
+    setExpandedPackages((prev) => ({
+      ...prev,
+      [packageName]: !prev[packageName],
+    }));
+  };
 
   const handlePullRefresh = async () => {
     setIsPullRefreshing(true);
@@ -101,6 +139,43 @@ export default function HistoryScreen() {
       setIsPullRefreshing(false);
     }
   };
+
+  const emptyComponent = isLoading ? undefined : (
+    <EmptyState
+      title={
+        hasActiveFilters
+          ? 'No matching notifications'
+          : !isNativeLinked
+            ? 'Native archive unavailable'
+            : 'No archived notifications yet'
+      }
+      description={
+        hasActiveFilters
+          ? 'Adjust your search query, app filter, event type, or date range.'
+          : !isNativeLinked
+            ? 'Install the Android build so X NotiSave can access encrypted Room SQLite storage.'
+            : status.hasNotificationAccess
+              ? 'Notifications from all installed apps will be stored here automatically.'
+              : 'Enable Android Notification Access in Settings to begin archiving notifications.'
+      }
+      actionLabel={hasActiveFilters ? 'Reset filters' : undefined}
+      onAction={hasActiveFilters ? resetFilters : undefined}
+    />
+  );
+
+  const footerComponent = isLoadingMore ? (
+    <ActivityIndicator
+      size="small"
+      color={colors.accent}
+      style={{ marginVertical: Spacing.md }}
+    />
+  ) : undefined;
+
+  const listHeaderText = isLoading
+    ? 'Loading notifications…'
+    : viewMode === 'by_app'
+      ? `${appGroups.length} ${appGroups.length === 1 ? 'app' : 'apps'} • ${records.length} ${records.length === 1 ? 'record' : 'records'}${hasMore ? ' (scroll for more)' : ''}`
+      : `${records.length} ${records.length === 1 ? 'record' : 'records'} loaded${hasMore ? ' (scroll for more)' : ''}`;
 
   return (
     <ScreenContainer>
@@ -123,168 +198,232 @@ export default function HistoryScreen() {
           </Pressable>
         </View>
 
-        {/* Search Input */}
-        <View
-          style={[
-            styles.searchBar,
-            { backgroundColor: colors.surface, borderColor: colors.border },
-          ]}>
-          <Ionicons name="search-outline" size={18} color={colors.textMuted} />
-          <TextInput
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-            placeholder="Search title, text, sender, conversation, or app..."
-            placeholderTextColor={colors.textMuted}
-            style={[Typography.body, styles.searchInput, { color: colors.textPrimary }]}
-            returnKeyType="search"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-          {searchQuery.length > 0 ? (
-            <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
-              <Ionicons name="close-circle" size={18} color={colors.textMuted} />
-            </Pressable>
-          ) : null}
+        {/* Search Bar + Icon-only View Toggle & Filter Toggle */}
+        <View style={styles.searchRow}>
+          <View
+            style={[
+              styles.searchBar,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}>
+            <Ionicons name="search-outline" size={18} color={colors.textMuted} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search title, text, sender, or app..."
+              placeholderTextColor={colors.textMuted}
+              style={[Typography.body, styles.searchInput, { color: colors.textPrimary }]}
+              returnKeyType="search"
+              autoCapitalize="none"
+              autoCorrect={false}
+            />
+            {searchQuery.length > 0 ? (
+              <Pressable onPress={() => setSearchQuery('')} hitSlop={8}>
+                <Ionicons name="close-circle" size={18} color={colors.textMuted} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          <Pressable
+            onPress={() =>
+              setViewMode((prev) => (prev === 'timeline' ? 'by_app' : 'timeline'))
+            }
+            accessibilityLabel={
+              viewMode === 'timeline'
+                ? 'Switch to app-grouped dropdown view'
+                : 'Switch to chronological timeline view'
+            }
+            style={({ pressed }) => [
+              styles.iconControlBtn,
+              {
+                backgroundColor:
+                  viewMode === 'by_app' ? colors.accentSoft : colors.surface,
+                borderColor: viewMode === 'by_app' ? colors.accent : colors.border,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}>
+            <Ionicons
+              name={viewMode === 'by_app' ? 'apps-outline' : 'list-outline'}
+              size={19}
+              color={viewMode === 'by_app' ? colors.accent : colors.textPrimary}
+            />
+          </Pressable>
+
+          <Pressable
+            onPress={() => setFiltersExpanded((prev) => !prev)}
+            accessibilityLabel={filtersExpanded ? 'Hide filters' : 'Show filters'}
+            style={({ pressed }) => [
+              styles.iconControlBtn,
+              {
+                backgroundColor:
+                  filtersExpanded || hasChipFilters ? colors.accentSoft : colors.surface,
+                borderColor:
+                  filtersExpanded || hasChipFilters ? colors.accent : colors.border,
+                opacity: pressed ? 0.8 : 1,
+              },
+            ]}>
+            <Ionicons
+              name={filtersExpanded ? 'funnel' : 'funnel-outline'}
+              size={18}
+              color={
+                filtersExpanded || hasChipFilters ? colors.accent : colors.textPrimary
+              }
+            />
+            {!filtersExpanded && hasChipFilters ? (
+              <View style={[styles.activeDot, { backgroundColor: colors.accent }]} />
+            ) : null}
+          </Pressable>
         </View>
 
-        {/* Date Filter Row */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}>
-          {DATE_OPTIONS.map((option) => (
-            <FilterChip
-              key={option.value}
-              label={option.label}
-              selected={dateRange === option.value}
-              onPress={() => {
-                if (option.value === 'custom') {
-                  setCustomDateOpen(true);
-                } else {
-                  setDateRange(option.value);
-                }
-              }}
-            />
-          ))}
-        </ScrollView>
+        {/* Collapsible 3 Filter Rows */}
+        {filtersExpanded ? (
+          <View style={styles.filtersContainer}>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterRow}>
+              {DATE_OPTIONS.map((option) => (
+                <FilterChip
+                  key={option.value}
+                  label={option.label}
+                  selected={dateRange === option.value}
+                  onPress={() => {
+                    if (option.value === 'custom') {
+                      setCustomDateOpen(true);
+                    } else {
+                      setDateRange(option.value);
+                    }
+                  }}
+                />
+              ))}
+            </ScrollView>
 
-        {/* Event Type Filter Row */}
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.filterRow}>
-          {EVENT_OPTIONS.map((option) => (
-            <FilterChip
-              key={option.value}
-              label={option.label}
-              selected={eventType === option.value}
-              onPress={() => setEventType(option.value)}
-            />
-          ))}
-        </ScrollView>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.filterRow}>
+              {EVENT_OPTIONS.map((option) => (
+                <FilterChip
+                  key={option.value}
+                  label={option.label}
+                  selected={eventType === option.value}
+                  onPress={() => setEventType(option.value)}
+                />
+              ))}
+            </ScrollView>
 
-        {/* App Filter Row */}
-        {apps.length > 0 ? (
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.filterRow}>
-            <FilterChip
-              label="All Apps"
-              selected={selectedPackage === 'all'}
-              onPress={() => setSelectedPackage('all')}
-            />
-            {apps.map((app) => (
-              <FilterChip
-                key={app.packageName}
-                label={app.appName}
-                selected={selectedPackage === app.packageName}
-                onPress={() => setSelectedPackage(app.packageName)}
-              />
-            ))}
-          </ScrollView>
+            {apps.length > 0 ? (
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.filterRow}>
+                <FilterChip
+                  label="All Apps"
+                  selected={selectedPackage === 'all'}
+                  onPress={() => setSelectedPackage('all')}
+                />
+                {apps.map((app) => (
+                  <FilterChip
+                    key={app.packageName}
+                    label={app.appName}
+                    selected={selectedPackage === app.packageName}
+                    onPress={() => setSelectedPackage(app.packageName)}
+                  />
+                ))}
+              </ScrollView>
+            ) : null}
+          </View>
         ) : null}
       </View>
 
-      <SectionList
-        sections={sections}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        stickySectionHeadersEnabled={false}
-        ItemSeparatorComponent={() => <View style={styles.separator} />}
-        refreshControl={
-          <RefreshControl
-            refreshing={isPullRefreshing}
-            onRefresh={() => void handlePullRefresh()}
-            tintColor={colors.accent}
-          />
-        }
-        onEndReached={() => {
-          if (hasMore) {
-            void loadMore();
+      {viewMode === 'by_app' ? (
+        <FlatList
+          data={appGroups}
+          keyExtractor={(item) => item.packageName}
+          contentContainerStyle={styles.listContent}
+          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          refreshControl={
+            <RefreshControl
+              refreshing={isPullRefreshing}
+              onRefresh={() => void handlePullRefresh()}
+              tintColor={colors.accent}
+            />
           }
-        }}
-        onEndReachedThreshold={0.4}
-        ListHeaderComponent={
-          <Text
-            style={[
-              Typography.caption,
-              { color: colors.textMuted, marginBottom: Spacing.xs },
-            ]}>
-            {isLoading
-              ? 'Loading notifications…'
-              : `${records.length} ${records.length === 1 ? 'record' : 'records'} loaded${hasMore ? ' (scroll for more)' : ''}`}
-          </Text>
-        }
-        renderSectionHeader={({ section }) => (
-          <View style={styles.sectionHeader}>
-            <Text style={[Typography.label, { color: colors.textSecondary }]}>
-              {section.title.toUpperCase()}
+          onEndReached={() => {
+            if (hasMore) {
+              void loadMore();
+            }
+          }}
+          onEndReachedThreshold={0.4}
+          ListHeaderComponent={
+            <Text
+              style={[
+                Typography.caption,
+                { color: colors.textMuted, marginBottom: Spacing.xs },
+              ]}>
+              {listHeaderText}
             </Text>
-          </View>
-        )}
-        ListFooterComponent={
-          isLoadingMore ? (
-            <ActivityIndicator
-              size="small"
-              color={colors.accent}
-              style={{ marginVertical: Spacing.md }}
+          }
+          ListFooterComponent={footerComponent}
+          ListEmptyComponent={emptyComponent}
+          renderItem={({ item }) => (
+            <AppNotificationGroupCard
+              group={item}
+              iconUri={iconsByPackage[item.packageName]}
+              appRedactPreviews={Boolean(appRedactMap[item.packageName])}
+              expanded={Boolean(expandedPackages[item.packageName])}
+              onToggleExpand={togglePackageExpanded}
+              onPressNotification={setSelectedRecord}
             />
-          ) : undefined
-        }
-        ListEmptyComponent={
-          isLoading ? undefined : (
-            <EmptyState
-              title={
-                hasActiveFilters
-                  ? 'No matching notifications'
-                  : !isNativeLinked
-                    ? 'Native archive unavailable'
-                    : 'No archived notifications yet'
-              }
-              description={
-                hasActiveFilters
-                  ? 'Adjust your search query, app filter, event type, or date range.'
-                  : !isNativeLinked
-                    ? 'Install the Android build so X NotiSave can access encrypted Room SQLite storage.'
-                    : status.hasNotificationAccess
-                      ? 'Notifications from all installed apps will be stored here automatically.'
-                      : 'Enable Android Notification Access in Settings to begin archiving notifications.'
-              }
-              actionLabel={hasActiveFilters ? 'Reset filters' : undefined}
-              onAction={hasActiveFilters ? resetFilters : undefined}
+          )}
+        />
+      ) : (
+        <SectionList
+          sections={sections}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          stickySectionHeadersEnabled={false}
+          ItemSeparatorComponent={() => <View style={styles.separator} />}
+          refreshControl={
+            <RefreshControl
+              refreshing={isPullRefreshing}
+              onRefresh={() => void handlePullRefresh()}
+              tintColor={colors.accent}
             />
-          )
-        }
-        renderItem={({ item }) => (
-          <NotificationRow
-            item={item}
-            iconUri={iconsByPackage[item.packageName]}
-            appRedactPreviews={Boolean(appRedactMap[item.packageName])}
-            onPress={setSelectedRecord}
-          />
-        )}
-      />
+          }
+          onEndReached={() => {
+            if (hasMore) {
+              void loadMore();
+            }
+          }}
+          onEndReachedThreshold={0.4}
+          ListHeaderComponent={
+            <Text
+              style={[
+                Typography.caption,
+                { color: colors.textMuted, marginBottom: Spacing.xs },
+              ]}>
+              {listHeaderText}
+            </Text>
+          }
+          renderSectionHeader={({ section }) => (
+            <View style={styles.sectionHeader}>
+              <Text style={[Typography.label, { color: colors.textSecondary }]}>
+                {section.title.toUpperCase()}
+              </Text>
+            </View>
+          )}
+          ListFooterComponent={footerComponent}
+          ListEmptyComponent={emptyComponent}
+          renderItem={({ item }) => (
+            <NotificationRow
+              item={item}
+              iconUri={iconsByPackage[item.packageName]}
+              appRedactPreviews={Boolean(appRedactMap[item.packageName])}
+              onPress={setSelectedRecord}
+            />
+          )}
+        />
+      )}
 
       <NotificationDetailModal
         record={selectedRecord}
@@ -330,7 +469,13 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.sm,
     paddingVertical: 5,
   },
+  searchRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
   searchBar: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.xs,
@@ -343,6 +488,26 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingVertical: 0,
   },
+  iconControlBtn: {
+    width: 44,
+    height: 44,
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  activeDot: {
+    position: 'absolute',
+    top: 8,
+    right: 8,
+    width: 7,
+    height: 7,
+    borderRadius: 4,
+  },
+  filtersContainer: {
+    gap: Spacing.xs,
+  },
   filterRow: {
     gap: Spacing.xs,
     paddingVertical: 2,
@@ -353,7 +518,7 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.xxl,
   },
   sectionHeader: {
-    paddingTop: Spacing.sm,
+    paddingTop: Spacing.xs + 2,
     paddingBottom: Spacing.xs,
   },
   separator: {
