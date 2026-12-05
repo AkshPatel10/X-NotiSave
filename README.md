@@ -147,17 +147,8 @@ cd ..
 ANDROID_HOME=~/Library/Android/sdk npx expo run:android
 ```
 
-### Release APK & Signing
-Never commit keystores or passwords. Create a gitignored `android/keystore.properties` (or pass `XNOTISAVE_KEYSTORE_PATH`, `XNOTISAVE_KEYSTORE_PASSWORD`, `XNOTISAVE_KEY_ALIAS`, `XNOTISAVE_KEY_PASSWORD`):
-
-```properties
-storeFile=/absolute/path/to/release.keystore
-storePassword=YOUR_STORE_PASSWORD
-keyAlias=YOUR_KEY_ALIAS
-keyPassword=YOUR_KEY_PASSWORD
-```
-
-Then build locally:
+### Release APK
+Build locally:
 ```bash
 cd android
 ANDROID_HOME=~/Library/Android/sdk ./gradlew :app:assembleRelease
