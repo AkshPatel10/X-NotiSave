@@ -1,8 +1,8 @@
 export const APP_META = {
   name: 'X NotiSave',
   tagline: 'Private encrypted offline notification archive',
-  version: '1.0.0',
-  phaseLabel: 'v1.0.0 • Offline Encrypted Archive',
+  version: '1.1.0',
+  phaseLabel: 'v1.1.0 • Offline Encrypted Archive',
   androidPackage: 'com.xnotisave.app',
   author: 'Aksh Patel',
   githubUrl: 'https://github.com/akshpatel10',

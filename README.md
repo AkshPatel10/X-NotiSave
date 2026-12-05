@@ -2,7 +2,7 @@
   <img src="./assets/images/icon.png" alt="X NotiSave Logo" width="96" height="96" />
   <h1>X NotiSave</h1>
   <p><strong>A private, 100% offline Android app that saves your notification history.</strong></p>
-  <p>Built with React Native, Expo, TypeScript, and Kotlin.</p>
+  <p>Current version: <code>v1.1.0</code> • Built with React Native, Expo, TypeScript, and Kotlin.</p>
 </div>
 
 ---
@@ -28,7 +28,7 @@ Everything stays strictly on your phone:
 - Keeps listening automatically after a phone reboot or app update.
 
 ### 2. Offline Analytics Dashboard
-- **Overview Cards**: See total unique notifications, daily average, most active app, peak activity hour, and honest comparison against the previous period when enough history exists.
+- **Summary Overview**: Compact card showing total unique notifications, daily average, most active app, peak activity hour, and honest comparison against the previous period when enough history exists.
 - **Global Filters**: Filter the whole dashboard by date (`Today`, `Yesterday`, `Last 7d`, `Last 30d`, `Last 90d`, `This Month`, `Prev Month`, or an interactive calendar range picker) and multi-select app filter with search.
 - **Interactive Charts**:
   - **Volume Over Time**: Hourly or daily line/area chart where tapping any point lets you jump straight to History for that time window.

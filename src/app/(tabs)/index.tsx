@@ -405,122 +405,112 @@ export default function AnalyticsDashboardScreen() {
           ) : null}
         </View>
 
-        {/* Overview Summary Cards (2x2) */}
+        {/* Compact 2-Row Overview Summary Card */}
         {showSkeleton ? (
-          <View style={styles.kpiGrid}>
-            {[0, 1, 2, 3].map((idx) => (
-              <View
-                key={idx}
-                style={[
-                  styles.kpiCard,
-                  { backgroundColor: colors.surface, borderColor: colors.border },
-                ]}>
-                <ActivityIndicator size="small" color={colors.accent} />
-              </View>
-            ))}
+          <View
+            style={[
+              styles.kpiSummaryCard,
+              styles.kpiSkeletonBox,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}>
+            <ActivityIndicator size="small" color={colors.accent} />
           </View>
         ) : (
-          <View style={styles.kpiGrid}>
-            {/* 1. Total Notifications */}
-            <View
-              style={[
-                styles.kpiCard,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}>
-              <View style={styles.kpiTopRow}>
-                <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-                  Total Notifications
-                </Text>
-                <DeltaBadge
-                  hasHistory={Boolean(data?.previousPeriod.hasSufficientHistory)}
-                  percentChange={data?.previousPeriod.percentChange ?? null}
-                  deltaCount={data?.previousPeriod.deltaCount ?? null}
-                />
-              </View>
-              <Text style={[Typography.metricValue, { color: colors.textPrimary, marginTop: 4 }]}>
-                {isNativeLinked && data ? data.totalNotifications.toLocaleString() : '—'}
-              </Text>
-              <Text numberOfLines={1} style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>
-                {data && data.lifecycleEventCount > data.totalNotifications
-                  ? `${data.lifecycleEventCount.toLocaleString()} lifecycle events`
-                  : `${data?.calendarDaysInRange ?? 0} ${(data?.calendarDaysInRange ?? 0) === 1 ? 'day' : 'days'} selected`}
-              </Text>
-            </View>
-
-            {/* 2. Daily Average */}
-            <View
-              style={[
-                styles.kpiCard,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}>
-              <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-                Daily Average
-              </Text>
-              <Text style={[Typography.metricValue, { color: colors.textPrimary, marginTop: 4 }]}>
-                {isNativeLinked && data ? data.dailyAverage.toFixed(1) : '—'}
-              </Text>
-              <Text numberOfLines={1} style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>
-                {data?.previousPeriod.hasSufficientHistory &&
-                data.previousPeriod.previousDailyAverage !== null
-                  ? `Prev: ${data.previousPeriod.previousDailyAverage.toFixed(1)} / day`
-                  : 'Per calendar day'}
-              </Text>
-            </View>
-
-            {/* 3. Most Active App */}
-            <View
-              style={[
-                styles.kpiCard,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}>
-              <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-                Most Active App
-              </Text>
-              {topApp ? (
-                <View style={styles.mostActiveRow}>
-                  <AppIconBadge
-                    packageName={topApp.packageName}
-                    appName={topApp.appName}
-                    iconUri={iconsByPackage[topApp.packageName]}
-                    size={22}
-                  />
-                  <Text
-                    numberOfLines={1}
-                    style={[Typography.sectionTitle, { color: colors.textPrimary, flex: 1 }]}>
-                    {topApp.appName}
+          <View
+            style={[
+              styles.kpiSummaryCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}>
+            <View style={styles.kpiRow}>
+              <View style={styles.kpiCell}>
+                <View style={styles.kpiTopRow}>
+                  <Text numberOfLines={1} style={[styles.kpiLabel, { color: colors.textSecondary }]}>
+                    Total
                   </Text>
+                  <DeltaBadge
+                    hasHistory={Boolean(data?.previousPeriod.hasSufficientHistory)}
+                    percentChange={data?.previousPeriod.percentChange ?? null}
+                    deltaCount={data?.previousPeriod.deltaCount ?? null}
+                  />
                 </View>
-              ) : (
-                <Text style={[Typography.metricValue, { color: colors.textMuted, marginTop: 4 }]}>
-                  —
+                <Text numberOfLines={1} style={[styles.kpiNumber, { color: colors.textPrimary }]}>
+                  {isNativeLinked && data ? data.totalNotifications.toLocaleString() : '—'}
                 </Text>
-              )}
-              <Text numberOfLines={1} style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>
-                {topApp
-                  ? `${topApp.count.toLocaleString()} (${topApp.sharePercent.toFixed(0)}%)`
-                  : 'No activity'}
-              </Text>
+                <Text numberOfLines={1} style={[styles.kpiSub, { color: colors.textMuted }]}>
+                  {data && data.lifecycleEventCount > data.totalNotifications
+                    ? `${data.lifecycleEventCount.toLocaleString()} events`
+                    : `${data?.calendarDaysInRange ?? 0} ${(data?.calendarDaysInRange ?? 0) === 1 ? 'day' : 'days'}`}
+                </Text>
+              </View>
+
+              <View style={[styles.kpiVerticalDivider, { backgroundColor: colors.border }]} />
+
+              <View style={styles.kpiCell}>
+                <Text numberOfLines={1} style={[styles.kpiLabel, { color: colors.textSecondary }]}>
+                  Daily Avg
+                </Text>
+                <Text numberOfLines={1} style={[styles.kpiNumber, { color: colors.textPrimary }]}>
+                  {isNativeLinked && data ? data.dailyAverage.toFixed(1) : '—'}
+                </Text>
+                <Text numberOfLines={1} style={[styles.kpiSub, { color: colors.textMuted }]}>
+                  {data?.previousPeriod.hasSufficientHistory &&
+                  data.previousPeriod.previousDailyAverage !== null
+                    ? `Prev ${data.previousPeriod.previousDailyAverage.toFixed(1)}/d`
+                    : 'Per day'}
+                </Text>
+              </View>
             </View>
 
-            {/* 4. Peak Activity */}
-            <View
-              style={[
-                styles.kpiCard,
-                { backgroundColor: colors.surface, borderColor: colors.border },
-              ]}>
-              <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
-                Peak Activity
-              </Text>
-              <Text
-                numberOfLines={1}
-                style={[Typography.sectionTitle, { color: colors.textPrimary, marginTop: 6 }]}>
-                {topPeakHour ? topPeakHour.label : '—'}
-              </Text>
-              <Text numberOfLines={1} style={[Typography.caption, { color: colors.textMuted, marginTop: 4 }]}>
-                {topPeakHour
-                  ? `${topPeakHour.count.toLocaleString()} (${topPeakHour.sharePercent.toFixed(0)}%)`
-                  : 'No hourly peak'}
-              </Text>
+            <View style={[styles.kpiHorizontalDivider, { backgroundColor: colors.border }]} />
+
+            <View style={styles.kpiRow}>
+              <View style={styles.kpiCell}>
+                <Text numberOfLines={1} style={[styles.kpiLabel, { color: colors.textSecondary }]}>
+                  Most Active
+                </Text>
+                {topApp ? (
+                  <View style={styles.mostActiveRow}>
+                    <AppIconBadge
+                      packageName={topApp.packageName}
+                      appName={topApp.appName}
+                      iconUri={iconsByPackage[topApp.packageName]}
+                      size={18}
+                    />
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.kpiTextValue, { color: colors.textPrimary, flex: 1 }]}>
+                      {topApp.appName}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text style={[styles.kpiTextValue, { color: colors.textMuted, marginTop: 3 }]}>
+                    —
+                  </Text>
+                )}
+                <Text numberOfLines={1} style={[styles.kpiSub, { color: colors.textMuted }]}>
+                  {topApp
+                    ? `${topApp.count.toLocaleString()} (${topApp.sharePercent.toFixed(0)}%)`
+                    : 'No activity'}
+                </Text>
+              </View>
+
+              <View style={[styles.kpiVerticalDivider, { backgroundColor: colors.border }]} />
+
+              <View style={styles.kpiCell}>
+                <Text numberOfLines={1} style={[styles.kpiLabel, { color: colors.textSecondary }]}>
+                  Peak Activity
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.kpiTextValue, { color: colors.textPrimary, marginTop: 3 }]}>
+                  {topPeakHour ? topPeakHour.label : '—'}
+                </Text>
+                <Text numberOfLines={1} style={[styles.kpiSub, { color: colors.textMuted }]}>
+                  {topPeakHour
+                    ? `${topPeakHour.count.toLocaleString()} (${topPeakHour.sharePercent.toFixed(0)}%)`
+                    : 'No peak'}
+                </Text>
+              </View>
             </View>
           </View>
         )}
@@ -1122,18 +1112,31 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
   },
-  kpiGrid: {
-    marginTop: Spacing.md,
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: Spacing.xs,
-  },
-  kpiCard: {
-    width: '48.8%',
+  kpiSummaryCard: {
+    marginTop: Spacing.sm,
     borderWidth: 1,
     borderRadius: Radii.md,
-    padding: Spacing.sm,
-    minHeight: 92,
+    overflow: 'hidden',
+  },
+  kpiSkeletonBox: {
+    height: 112,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  kpiRow: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+  },
+  kpiCell: {
+    flex: 1,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs + 1,
+  },
+  kpiVerticalDivider: {
+    width: StyleSheet.hairlineWidth,
+  },
+  kpiHorizontalDivider: {
+    height: StyleSheet.hairlineWidth,
   },
   kpiTopRow: {
     flexDirection: 'row',
@@ -1141,16 +1144,37 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 4,
   },
+  kpiLabel: {
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: '600',
+  },
+  kpiNumber: {
+    fontSize: 18,
+    lineHeight: 22,
+    fontWeight: '700',
+    marginTop: 2,
+  },
+  kpiTextValue: {
+    fontSize: 14,
+    lineHeight: 18,
+    fontWeight: '700',
+  },
+  kpiSub: {
+    fontSize: 11,
+    lineHeight: 14,
+    marginTop: 2,
+  },
   deltaBadge: {
     borderRadius: Radii.sm,
     paddingHorizontal: 5,
-    paddingVertical: 2,
+    paddingVertical: 1,
   },
   mostActiveRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    marginTop: 6,
+    gap: 5,
+    marginTop: 3,
   },
   card: {
     marginTop: Spacing.md,
