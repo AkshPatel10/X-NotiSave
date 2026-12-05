@@ -555,6 +555,14 @@ class NotificationBridgeModule : Module() {
       )
     }
 
+    Function("getOnboardingCompleted") {
+      PrivacyPreferences.isOnboardingCompleted(context)
+    }
+
+    Function("setOnboardingCompleted") { completed: Boolean ->
+      PrivacyPreferences.setOnboardingCompleted(context, completed)
+    }
+
     AsyncFunction("getPrivacySettings") {
       mapOf(
         "retentionDays" to PrivacyPreferences.getRetentionDays(context),

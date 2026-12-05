@@ -14,6 +14,7 @@ object PrivacyPreferences {
   private const val KEY_HIDE_SENSITIVE_PREVIEWS = "hide_sensitive_previews"
   private const val KEY_BIOMETRIC_LOCK = "biometric_lock_enabled"
   private const val KEY_LAST_RETENTION_CLEANUP_AT = "last_retention_cleanup_at"
+  private const val KEY_ONBOARDING_COMPLETED = "onboarding_completed"
 
   val ALLOWED_RETENTION_DAYS = setOf(0, 7, 30, 90, 180)
 
@@ -61,6 +62,14 @@ object PrivacyPreferences {
 
   fun setLastRetentionCleanupAt(context: Context, timestampMs: Long) {
     prefs(context).edit().putLong(KEY_LAST_RETENTION_CLEANUP_AT, timestampMs).apply()
+  }
+
+  fun isOnboardingCompleted(context: Context): Boolean {
+    return prefs(context).getBoolean(KEY_ONBOARDING_COMPLETED, false)
+  }
+
+  fun setOnboardingCompleted(context: Context, completed: Boolean) {
+    prefs(context).edit().putBoolean(KEY_ONBOARDING_COMPLETED, completed).apply()
   }
 }
 

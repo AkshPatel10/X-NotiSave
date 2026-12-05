@@ -75,6 +75,8 @@ declare class NotificationBridgeNativeModule extends NativeModule<NotificationBr
   deleteNotificationsOlderThan(cutoffTimestampMs: number): Promise<number>;
   clearAllNotifications(): Promise<number>;
   getStorageStats(): Promise<NativeStorageStats>;
+  getOnboardingCompleted(): boolean;
+  setOnboardingCompleted(completed: boolean): void;
   getPrivacySettings(): Promise<NativePrivacySettings>;
   setPrivacySettings(
     retentionDays: number | null,
@@ -446,6 +448,24 @@ export const NotificationBridge = {
       return await nativeModule.getStorageStats();
     } catch {
       return EMPTY_STORAGE_STATS;
+    }
+  },
+
+  getOnboardingCompleted(): boolean {
+    if (!nativeModule) return false;
+    try {
+      return Boolean(nativeModule.getOnboardingCompleted());
+    } catch {
+      return false;
+    }
+  },
+
+  setOnboardingCompleted(completed: boolean): void {
+    if (!nativeModule) return;
+    try {
+      nativeModule.setOnboardingCompleted(completed);
+    } catch {
+      // Ignore in non-native runtime
     }
   },
 

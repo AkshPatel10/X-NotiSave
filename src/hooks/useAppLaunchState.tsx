@@ -1,3 +1,4 @@
+import { NotificationBridge } from '@modules/notification-bridge';
 import React, { createContext, useContext, useMemo, useState } from 'react';
 
 interface AppLaunchContextValue {
@@ -9,13 +10,21 @@ interface AppLaunchContextValue {
 const AppLaunchContext = createContext<AppLaunchContextValue | null>(null);
 
 export function AppLaunchProvider({ children }: { children: React.ReactNode }) {
-  const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(false);
+  const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState<boolean>(() =>
+    NotificationBridge.getOnboardingCompleted(),
+  );
 
   const value = useMemo<AppLaunchContextValue>(
     () => ({
       hasCompletedOnboarding,
-      completeOnboarding: () => setHasCompletedOnboarding(true),
-      resetOnboarding: () => setHasCompletedOnboarding(false),
+      completeOnboarding: () => {
+        NotificationBridge.setOnboardingCompleted(true);
+        setHasCompletedOnboarding(true);
+      },
+      resetOnboarding: () => {
+        NotificationBridge.setOnboardingCompleted(false);
+        setHasCompletedOnboarding(false);
+      },
     }),
     [hasCompletedOnboarding],
   );
@@ -32,4 +41,3 @@ export function useAppLaunchState(): AppLaunchContextValue {
   }
   return ctx;
 }
-
