@@ -109,14 +109,115 @@ export type DateFilterOption =
   | 'last30days'
   | 'custom';
 
+export type AnalyticsDateRangeOption =
+  | 'today'
+  | 'yesterday'
+  | 'last7days'
+  | 'last30days'
+  | 'last90days'
+  | 'thisMonth'
+  | 'previousMonth'
+  | 'custom';
+
+export interface AnalyticsSeriesPoint {
+  label: string;
+  shortLabel: string;
+  count: number;
+  fromTimestamp: number;
+  toTimestamp: number;
+}
+
+export interface AnalyticsAppEntry {
+  packageName: string;
+  appName: string;
+  count: number;
+  sharePercent: number;
+  isInstalled: boolean;
+}
+
+export interface AnalyticsHeatmapRow {
+  weekdayIndex: number;
+  weekdayLabel: string;
+  weekdayFullLabel: string;
+  hours: number[];
+}
+
+export interface AnalyticsPeakHour {
+  hour: number;
+  label: string;
+  shortLabel: string;
+  count: number;
+  sharePercent: number;
+}
+
+export interface AnalyticsDashboardData {
+  totalNotifications: number;
+  lifecycleEventCount: number;
+  calendarDaysInRange: number;
+  dailyAverage: number;
+  granularity: 'hour' | 'day';
+  fromTimestamp: number;
+  toTimestamp: number;
+  series: AnalyticsSeriesPoint[];
+  appBreakdown: AnalyticsAppEntry[];
+  heatmap: {
+    rows: AnalyticsHeatmapRow[];
+    maxCellCount: number;
+  };
+  weekdayVsWeekend: {
+    weekdayCount: number;
+    weekendCount: number;
+    weekdayDays: number;
+    weekendDays: number;
+    weekdayDailyAverage: number;
+    weekendDailyAverage: number;
+    weekdaySharePercent: number;
+    weekendSharePercent: number;
+  };
+  peakHours: AnalyticsPeakHour[];
+  topAppsConcentration: {
+    top3Count: number;
+    totalCount: number;
+    sharePercent: number;
+    uniqueAppCount: number;
+  };
+  quietestDay: {
+    dateLabel: string;
+    fromTimestamp: number;
+    toTimestamp: number;
+    count: number;
+  } | null;
+  quietestDayReason: string | null;
+  previousPeriod: {
+    hasSufficientHistory: boolean;
+    reason: string | null;
+    previousTotal: number | null;
+    previousDailyAverage: number | null;
+    deltaCount: number | null;
+    percentChange: number | null;
+    fromTimestamp: number;
+    toTimestamp: number;
+  };
+  typeBreakdown: {
+    regularCount: number;
+    silentCount: number;
+    ongoingCount: number;
+    silentAndOngoingOverlapCount: number;
+    totalCount: number;
+  };
+}
+
 export interface NotificationFilter {
   searchQuery: string;
   packageName: string | 'all';
+  packageNames?: string[];
   dateRange: DateFilterOption;
   customFromTimestamp: number | null;
   customToTimestamp: number | null;
   eventType: EventTypeFilter;
   sortOrder: SortOrder;
+  weekdayIndex?: number | null;
+  hourOfDay?: number | null;
 }
 
 export interface ArchiveSummaryMetrics {

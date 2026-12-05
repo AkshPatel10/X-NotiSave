@@ -2,6 +2,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { router } from 'expo-router';
 import React, { useMemo, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Pressable,
   RefreshControl,
@@ -11,47 +12,93 @@ import {
   View,
 } from 'react-native';
 
-import { EmptyState } from '@/components/EmptyState';
-import { MetricTile } from '@/components/MetricTile';
-import { NotificationDetailModal } from '@/components/NotificationDetailModal';
-import { NotificationRow } from '@/components/NotificationRow';
+import { AppIconBadge } from '@/components/AppIconBadge';
+import { CustomDateRangeModal } from '@/components/CustomDateRangeModal';
+import { FilterChip } from '@/components/FilterChip';
 import { PermissionStatusCard } from '@/components/PermissionStatusCard';
 import { ScreenContainer } from '@/components/ScreenContainer';
-import { SectionHeader } from '@/components/SectionHeader';
+import {
+  ActivityHeatmapChart,
+  AppBreakdownChart,
+  NotificationVolumeChart,
+} from '@/components/analytics/AnalyticsCharts';
+import { AnalyticsMultiAppModal } from '@/components/analytics/AnalyticsMultiAppModal';
 import { APP_META } from '@/constants/appMeta';
+import { useAnalyticsDashboard } from '@/hooks/useAnalyticsDashboard';
 import { useAppDialog } from '@/hooks/useAppDialog';
 import { useAppIcons } from '@/hooks/useAppIcons';
 import { useAppTheme } from '@/hooks/useAppTheme';
-import { useNotificationArchive } from '@/hooks/useNotificationArchive';
 import { useNotificationPermission } from '@/hooks/useNotificationPermission';
 import { usePrivacySettings } from '@/hooks/usePrivacySettings';
 import { Radii, Spacing, Typography } from '@/theme/tokens';
-import { NotificationRecord } from '@/types/notification';
+import { AnalyticsDateRangeOption, AnalyticsSeriesPoint } from '@/types/notification';
 import { formatBytes } from '@/utils/appPresentation';
+import { formatShortDateRange } from '@/utils/date';
 
-export default function DashboardScreen() {
+const ANALYTICS_DATE_OPTIONS: { label: string; value: AnalyticsDateRangeOption }[] = [
+  { label: 'Today', value: 'today' },
+  { label: 'Yesterday', value: 'yesterday' },
+  { label: 'Last 7d', value: 'last7days' },
+  { label: 'Last 30d', value: 'last30days' },
+  { label: 'Last 90d', value: 'last90days' },
+  { label: 'This Month', value: 'thisMonth' },
+  { label: 'Prev Month', value: 'previousMonth' },
+  { label: 'Custom', value: 'custom' },
+];
+
+export default function AnalyticsDashboardScreen() {
   const { colors } = useAppTheme();
   const { showAlert } = useAppDialog();
   const { status, refresh: refreshPermission, openSettings } = useNotificationPermission();
   const { databaseSecurity, refreshSecurityAndPrivacy } = usePrivacySettings();
   const {
     isNativeLinked,
-    appRedactMap,
-    recentRecords,
-    summaryMetrics,
+    dateRange,
+    setDateRange,
+    customFromTimestamp,
+    setCustomFromTimestamp,
+    customToTimestamp,
+    setCustomToTimestamp,
+    bounds,
+    selectedPackages,
+    setSelectedPackages,
+    toggleSingleDrillApp,
+    resetFilters,
+    hasCustomFilters,
+    data,
+    availableApps,
     storageStats,
     isLoading,
-    refresh: refreshArchive,
-  } = useNotificationArchive();
+    refresh,
+  } = useAnalyticsDashboard();
 
-  const [selectedRecord, setSelectedRecord] = useState<NotificationRecord | null>(null);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
+  const [customDateOpen, setCustomDateOpen] = useState(false);
+  const [appFilterOpen, setAppFilterOpen] = useState(false);
 
-  const packageNames = useMemo(
-    () => recentRecords.map((item) => item.packageName),
-    [recentRecords],
-  );
-  const iconsByPackage = useAppIcons(packageNames);
+  const iconPackages = useMemo(() => {
+    const pkgs = new Set<string>(selectedPackages);
+    for (const app of availableApps) pkgs.add(app.packageName);
+    if (data) {
+      for (const app of data.appBreakdown) pkgs.add(app.packageName);
+    }
+    return Array.from(pkgs);
+  }, [availableApps, data, selectedPackages]);
+
+  const iconsByPackage = useAppIcons(iconPackages);
+
+  const appNameMap = useMemo(() => {
+    const map: Record<string, string> = {};
+    for (const app of availableApps) {
+      map[app.packageName] = app.appName;
+    }
+    if (data) {
+      for (const app of data.appBreakdown) {
+        map[app.packageName] = app.appName;
+      }
+    }
+    return map;
+  }, [availableApps, data]);
 
   const handlePermissionAction = async () => {
     const result = await openSettings();
@@ -72,13 +119,94 @@ export default function DashboardScreen() {
     try {
       await Promise.all([
         refreshPermission(),
-        refreshArchive(),
+        refresh(),
         refreshSecurityAndPrivacy(),
       ]);
     } finally {
       setIsPullRefreshing(false);
     }
   };
+
+  const navigateToHistory = (options: {
+    fromTimestamp?: number;
+    toTimestamp?: number;
+    packageNames?: string[];
+    weekdayIndex?: number;
+    hourOfDay?: number;
+    filterLabel?: string;
+  }) => {
+    const pkgs = options.packageNames ?? selectedPackages;
+    router.push({
+      pathname: '/(tabs)/history',
+      params: {
+        fromTimestamp: String(options.fromTimestamp ?? bounds.fromTimestamp),
+        toTimestamp: String(options.toTimestamp ?? bounds.toTimestamp),
+        ...(pkgs.length > 0 ? { packageNames: pkgs.join(',') } : {}),
+        ...(options.weekdayIndex !== undefined
+          ? { weekdayIndex: String(options.weekdayIndex) }
+          : {}),
+        ...(options.hourOfDay !== undefined
+          ? { hourOfDay: String(options.hourOfDay) }
+          : {}),
+        ...(options.filterLabel ? { filterLabel: options.filterLabel } : {}),
+        filterNonce: String(Date.now()),
+      },
+    });
+  };
+
+  const handleInspectSeriesBucket = (point: AnalyticsSeriesPoint) => {
+    navigateToHistory({
+      fromTimestamp: point.fromTimestamp,
+      toTimestamp: point.toTimestamp,
+      filterLabel: point.label,
+    });
+  };
+
+  const handleInspectHeatmapCell = (
+    weekdayIndex: number,
+    weekdayFullLabel: string,
+    hour: number,
+  ) => {
+    const hLabel =
+      hour === 0 ? '12 AM' : hour < 12 ? `${hour} AM` : hour === 12 ? '12 PM' : `${hour - 12} PM`;
+    navigateToHistory({
+      weekdayIndex,
+      hourOfDay: hour,
+      filterLabel: `${weekdayFullLabel} • ${hLabel}`,
+    });
+  };
+
+  const singleSelectedApp = useMemo(() => {
+    if (selectedPackages.length !== 1) return null;
+    const pkg = selectedPackages[0];
+    const fromBreakdown = data?.appBreakdown.find((item) => item.packageName === pkg);
+    const fromAvailable = availableApps.find((item) => item.packageName === pkg);
+    return {
+      packageName: pkg,
+      appName: fromBreakdown?.appName ?? fromAvailable?.appName ?? pkg,
+      count: fromBreakdown?.count ?? 0,
+      sharePercent: fromBreakdown?.sharePercent ?? 0,
+      isInstalled: fromBreakdown?.isInstalled ?? fromAvailable?.isInstalled ?? true,
+    };
+  }, [availableApps, data?.appBreakdown, selectedPackages]);
+
+  const topApp = data?.appBreakdown[0] ?? null;
+  const topPeakHour = data?.peakHours[0] ?? null;
+
+  const appFilterButtonLabel = useMemo(() => {
+    if (selectedPackages.length === 0) return 'All Apps';
+    if (selectedPackages.length === 1) {
+      return appNameMap[selectedPackages[0]] ?? selectedPackages[0];
+    }
+    return `${selectedPackages.length} Apps`;
+  }, [appNameMap, selectedPackages]);
+
+  const activeRangeSummary = useMemo(
+    () => formatShortDateRange(bounds.fromTimestamp, bounds.toTimestamp),
+    [bounds.fromTimestamp, bounds.toTimestamp],
+  );
+
+  const showSkeleton = isLoading && !data;
 
   return (
     <ScreenContainer>
@@ -92,7 +220,7 @@ export default function DashboardScreen() {
             tintColor={colors.accent}
           />
         }>
-        {/* Top Branding Header */}
+        {/* Header */}
         <View style={styles.header}>
           <View style={styles.brandLeft}>
             <Image
@@ -103,8 +231,8 @@ export default function DashboardScreen() {
               <Text style={[Typography.screenTitle, { color: colors.textPrimary }]}>
                 {APP_META.name}
               </Text>
-              <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>
-                {APP_META.tagline}
+              <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 1 }]}>
+                Offline Notification Analytics • {activeRangeSummary}
               </Text>
             </View>
           </View>
@@ -124,7 +252,7 @@ export default function DashboardScreen() {
           </Pressable>
         </View>
 
-        {/* Honest Database Encryption Error Alert (never silent) */}
+        {/* Honest Database Encryption Error Alert */}
         {isNativeLinked && !databaseSecurity.isReady && databaseSecurity.errorMessage ? (
           <View
             style={[
@@ -143,164 +271,756 @@ export default function DashboardScreen() {
           </View>
         ) : null}
 
-        {/* Notification Access & Listener Connection Status */}
-        <View style={styles.section}>
-          <PermissionStatusCard
-            status={status}
-            onPressAction={() => void handlePermissionAction()}
-          />
-        </View>
-
-        {/* Real Encrypted Room Database Metrics */}
-        <View style={styles.section}>
-          <SectionHeader title="Archive Overview" />
-          <View style={styles.metricsRow}>
-            <MetricTile
-              label="Total Saved"
-              value={isNativeLinked ? summaryMetrics.totalSaved : null}
-              caption={isNativeLinked ? 'Encrypted DB' : 'APK build only'}
-            />
-            <MetricTile
-              label="Today"
-              value={isNativeLinked ? summaryMetrics.todayCount : null}
-              caption={isNativeLinked ? 'Since midnight' : 'APK build only'}
-            />
-            <MetricTile
-              label="Apps"
-              value={isNativeLinked ? summaryMetrics.representedAppsCount : null}
-              caption={isNativeLinked ? 'Represented' : 'APK build only'}
+        {/* Listener Access Status: prominent card when not ready, slim strip when healthy */}
+        {status.state !== 'granted' ? (
+          <View style={styles.section}>
+            <PermissionStatusCard
+              status={status}
+              onPressAction={() => void handlePermissionAction()}
             />
           </View>
+        ) : (
+          <View
+            style={[
+              styles.healthyBanner,
+              { backgroundColor: colors.successSoft, borderColor: colors.border },
+            ]}>
+            <View style={[styles.statusDot, { backgroundColor: colors.success }]} />
+            <Text style={[Typography.caption, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+              Listener active • {databaseSecurity.isEncrypted ? 'SQLCipher AES-256' : 'Local archive'}
+            </Text>
+            <Pressable onPress={() => router.push('/(tabs)/history')} hitSlop={8}>
+              <Text style={[Typography.caption, { color: colors.accent, fontWeight: '600' }]}>
+                History →
+              </Text>
+            </Pressable>
+          </View>
+        )}
+
+        {/* Global Filters */}
+        <View style={styles.filterSection}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}>
+            {ANALYTICS_DATE_OPTIONS.map((option) => (
+              <FilterChip
+                key={option.value}
+                label={
+                  option.value === 'custom' && dateRange === 'custom'
+                    ? activeRangeSummary
+                    : option.label
+                }
+                selected={dateRange === option.value}
+                onPress={() => {
+                  if (option.value === 'custom') {
+                    setCustomDateOpen(true);
+                  } else {
+                    setDateRange(option.value);
+                  }
+                }}
+              />
+            ))}
+          </ScrollView>
+
+          <View style={styles.appFilterBar}>
+            <Pressable
+              onPress={() => setAppFilterOpen(true)}
+              style={[
+                styles.appFilterBtn,
+                {
+                  backgroundColor:
+                    selectedPackages.length > 0 ? colors.accentSoft : colors.surface,
+                  borderColor:
+                    selectedPackages.length > 0 ? colors.accent : colors.border,
+                },
+              ]}>
+              <Ionicons
+                name="apps-outline"
+                size={15}
+                color={selectedPackages.length > 0 ? colors.accent : colors.textPrimary}
+              />
+              <Text
+                numberOfLines={1}
+                style={[
+                  Typography.caption,
+                  {
+                    color: selectedPackages.length > 0 ? colors.accent : colors.textPrimary,
+                    fontWeight: '600',
+                    flexShrink: 1,
+                  },
+                ]}>
+                {appFilterButtonLabel}
+              </Text>
+              <Ionicons name="chevron-down" size={14} color={colors.textMuted} />
+            </Pressable>
+
+            {hasCustomFilters ? (
+              <Pressable
+                onPress={resetFilters}
+                style={[
+                  styles.resetBtn,
+                  { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
+                ]}>
+                <Ionicons name="refresh" size={14} color={colors.textPrimary} />
+                <Text style={[Typography.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+                  Reset
+                </Text>
+              </Pressable>
+            ) : null}
+
+            {isLoading && data ? (
+              <ActivityIndicator size="small" color={colors.accent} style={{ marginLeft: 'auto' }} />
+            ) : null}
+          </View>
+
+          {selectedPackages.length > 0 && selectedPackages.length <= 3 ? (
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.chipRow}>
+              {selectedPackages.map((pkg) => (
+                <Pressable
+                  key={pkg}
+                  onPress={() =>
+                    setSelectedPackages((prev) => prev.filter((item) => item !== pkg))
+                  }
+                  style={[
+                    styles.selectedAppPill,
+                    { backgroundColor: colors.accentSoft, borderColor: colors.accent },
+                  ]}>
+                  <AppIconBadge
+                    packageName={pkg}
+                    appName={appNameMap[pkg] ?? pkg}
+                    iconUri={iconsByPackage[pkg]}
+                    size={18}
+                  />
+                  <Text style={[Typography.caption, { color: colors.accent, fontWeight: '600' }]}>
+                    {appNameMap[pkg] ?? pkg}
+                  </Text>
+                  <Ionicons name="close" size={13} color={colors.accent} />
+                </Pressable>
+              ))}
+            </ScrollView>
+          ) : null}
         </View>
 
-        {/* Storage Usage Summary Card */}
-        <Pressable
-          onPress={() => router.push('/storage')}
-          style={({ pressed }) => [
-            styles.storageBar,
-            {
-              backgroundColor: colors.surface,
-              borderColor: colors.border,
-              opacity: pressed ? 0.85 : 1,
-            },
+        {/* Overview Summary Cards (2x2) */}
+        {showSkeleton ? (
+          <View style={styles.kpiGrid}>
+            {[0, 1, 2, 3].map((idx) => (
+              <View
+                key={idx}
+                style={[
+                  styles.kpiCard,
+                  { backgroundColor: colors.surface, borderColor: colors.border },
+                ]}>
+                <ActivityIndicator size="small" color={colors.accent} />
+              </View>
+            ))}
+          </View>
+        ) : (
+          <View style={styles.kpiGrid}>
+            {/* 1. Total Notifications */}
+            <View
+              style={[
+                styles.kpiCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}>
+              <View style={styles.kpiTopRow}>
+                <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                  Total Notifications
+                </Text>
+                <DeltaBadge
+                  hasHistory={Boolean(data?.previousPeriod.hasSufficientHistory)}
+                  percentChange={data?.previousPeriod.percentChange ?? null}
+                  deltaCount={data?.previousPeriod.deltaCount ?? null}
+                />
+              </View>
+              <Text style={[Typography.metricValue, { color: colors.textPrimary, marginTop: 4 }]}>
+                {isNativeLinked && data ? data.totalNotifications.toLocaleString() : '—'}
+              </Text>
+              <Text numberOfLines={1} style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>
+                {data && data.lifecycleEventCount > data.totalNotifications
+                  ? `${data.lifecycleEventCount.toLocaleString()} lifecycle events`
+                  : `${data?.calendarDaysInRange ?? 0} ${(data?.calendarDaysInRange ?? 0) === 1 ? 'day' : 'days'} selected`}
+              </Text>
+            </View>
+
+            {/* 2. Daily Average */}
+            <View
+              style={[
+                styles.kpiCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}>
+              <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                Daily Average
+              </Text>
+              <Text style={[Typography.metricValue, { color: colors.textPrimary, marginTop: 4 }]}>
+                {isNativeLinked && data ? data.dailyAverage.toFixed(1) : '—'}
+              </Text>
+              <Text numberOfLines={1} style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>
+                {data?.previousPeriod.hasSufficientHistory &&
+                data.previousPeriod.previousDailyAverage !== null
+                  ? `Prev: ${data.previousPeriod.previousDailyAverage.toFixed(1)} / day`
+                  : 'Per calendar day'}
+              </Text>
+            </View>
+
+            {/* 3. Most Active App */}
+            <View
+              style={[
+                styles.kpiCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}>
+              <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                Most Active App
+              </Text>
+              {topApp ? (
+                <View style={styles.mostActiveRow}>
+                  <AppIconBadge
+                    packageName={topApp.packageName}
+                    appName={topApp.appName}
+                    iconUri={iconsByPackage[topApp.packageName]}
+                    size={22}
+                  />
+                  <Text
+                    numberOfLines={1}
+                    style={[Typography.sectionTitle, { color: colors.textPrimary, flex: 1 }]}>
+                    {topApp.appName}
+                  </Text>
+                </View>
+              ) : (
+                <Text style={[Typography.metricValue, { color: colors.textMuted, marginTop: 4 }]}>
+                  —
+                </Text>
+              )}
+              <Text numberOfLines={1} style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>
+                {topApp
+                  ? `${topApp.count.toLocaleString()} (${topApp.sharePercent.toFixed(0)}%)`
+                  : 'No activity'}
+              </Text>
+            </View>
+
+            {/* 4. Peak Activity */}
+            <View
+              style={[
+                styles.kpiCard,
+                { backgroundColor: colors.surface, borderColor: colors.border },
+              ]}>
+              <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+                Peak Activity
+              </Text>
+              <Text
+                numberOfLines={1}
+                style={[Typography.sectionTitle, { color: colors.textPrimary, marginTop: 6 }]}>
+                {topPeakHour ? topPeakHour.label : '—'}
+              </Text>
+              <Text numberOfLines={1} style={[Typography.caption, { color: colors.textMuted, marginTop: 4 }]}>
+                {topPeakHour
+                  ? `${topPeakHour.count.toLocaleString()} (${topPeakHour.sharePercent.toFixed(0)}%)`
+                  : 'No hourly peak'}
+              </Text>
+            </View>
+          </View>
+        )}
+
+        {/* App Drill-Down Summary (shown when single app selected via bar tap or App filter) */}
+        {singleSelectedApp ? (
+          <View
+            style={[
+              styles.card,
+              {
+                backgroundColor: colors.surface,
+                borderColor: colors.accent,
+                marginTop: Spacing.md,
+              },
+            ]}>
+            <View style={styles.drillHeader}>
+              <AppIconBadge
+                packageName={singleSelectedApp.packageName}
+                appName={singleSelectedApp.appName}
+                iconUri={iconsByPackage[singleSelectedApp.packageName]}
+                size={34}
+              />
+              <View style={{ flex: 1 }}>
+                <Text numberOfLines={1} style={[Typography.sectionTitle, { color: colors.textPrimary }]}>
+                  {singleSelectedApp.appName}
+                  {!singleSelectedApp.isInstalled ? ' • Uninstalled' : ''}
+                </Text>
+                <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                  {singleSelectedApp.count.toLocaleString()} notifications •{' '}
+                  {data?.dailyAverage.toFixed(1) ?? '0.0'} / day •{' '}
+                  {topPeakHour ? `Peak ${topPeakHour.shortLabel}` : 'No peak hour'}
+                </Text>
+              </View>
+              <Pressable
+                onPress={() => setSelectedPackages([])}
+                hitSlop={8}
+                style={[styles.smallBtn, { backgroundColor: colors.surfaceMuted }]}>
+                <Ionicons name="close" size={15} color={colors.textPrimary} />
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={() =>
+                navigateToHistory({
+                  packageNames: [singleSelectedApp.packageName],
+                  filterLabel: `${singleSelectedApp.appName} (${activeRangeSummary})`,
+                })
+              }
+              style={[styles.drillActionBtn, { backgroundColor: colors.accentSoft }]}>
+              <Ionicons name="archive-outline" size={16} color={colors.accent} />
+              <Text style={[Typography.bodyMedium, { color: colors.accent }]}>
+                Open {singleSelectedApp.appName} in History
+              </Text>
+              <Ionicons name="chevron-forward" size={16} color={colors.accent} />
+            </Pressable>
+          </View>
+        ) : null}
+
+        {/* Notification Volume Over Time */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
           ]}>
-          <View style={[styles.storageIcon, { backgroundColor: colors.accentSoft }]}>
-            <Ionicons
-              name={databaseSecurity.isEncrypted ? 'lock-closed-outline' : 'server-outline'}
-              size={18}
-              color={colors.accent}
+          <View style={styles.cardHeader}>
+            <Text style={[Typography.sectionTitle, { color: colors.textPrimary }]}>
+              Notification Volume Over Time
+            </Text>
+            <Text style={[Typography.caption, { color: colors.textMuted }]}>
+              {data?.granularity === 'hour' ? 'Hourly' : 'Daily'}
+            </Text>
+          </View>
+          <View style={{ marginTop: Spacing.sm }}>
+            <NotificationVolumeChart
+              series={data?.series ?? []}
+              granularity={data?.granularity ?? 'day'}
+              onInspectBucket={handleInspectSeriesBucket}
             />
           </View>
-          <View style={{ flex: 1 }}>
-            <Text style={[Typography.cardTitle, { color: colors.textPrimary }]}>
-              {isNativeLinked
-                ? `Storage • ${formatBytes(storageStats.databaseSizeBytes)}`
-                : 'Storage • Unavailable in Expo Go'}
+        </View>
+
+        {/* App-Wise Breakdown */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}>
+          <View style={styles.cardHeader}>
+            <Text style={[Typography.sectionTitle, { color: colors.textPrimary }]}>
+              App Breakdown
+            </Text>
+            <Text style={[Typography.caption, { color: colors.textMuted }]}>
+              Tap bar to drill down
+            </Text>
+          </View>
+          <View style={{ marginTop: Spacing.sm }}>
+            <AppBreakdownChart
+              apps={data?.appBreakdown ?? []}
+              selectedPackages={selectedPackages}
+              iconsByPackage={iconsByPackage}
+              onSelectApp={toggleSingleDrillApp}
+            />
+          </View>
+        </View>
+
+        {/* Activity Heatmap */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}>
+          <View style={styles.cardHeader}>
+            <Text style={[Typography.sectionTitle, { color: colors.textPrimary }]}>
+              Activity Heatmap
+            </Text>
+            <Text style={[Typography.caption, { color: colors.textMuted }]}>
+              Weekday × Hour
+            </Text>
+          </View>
+          <View style={{ marginTop: Spacing.sm }}>
+            <ActivityHeatmapChart
+              rows={data?.heatmap.rows ?? []}
+              maxCellCount={data?.heatmap.maxCellCount ?? 0}
+              onInspectCell={handleInspectHeatmapCell}
+            />
+          </View>
+        </View>
+
+        {/* Additional Insights: Previous Period Comparison */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}>
+          <Text style={[Typography.sectionTitle, { color: colors.textPrimary }]}>
+            Previous Period Comparison
+          </Text>
+          {data?.previousPeriod.hasSufficientHistory &&
+          data.previousPeriod.previousTotal !== null ? (
+            <View style={{ marginTop: Spacing.sm, gap: Spacing.xs }}>
+              <View style={styles.compareRow}>
+                <View style={styles.compareCol}>
+                  <Text style={[Typography.caption, { color: colors.textMuted }]}>Selected</Text>
+                  <Text style={[Typography.sectionTitle, { color: colors.textPrimary }]}>
+                    {data.totalNotifications.toLocaleString()}
+                  </Text>
+                  <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                    {data.dailyAverage.toFixed(1)} / day
+                  </Text>
+                </View>
+                <View style={styles.compareCol}>
+                  <Text style={[Typography.caption, { color: colors.textMuted }]}>Previous</Text>
+                  <Text style={[Typography.sectionTitle, { color: colors.textPrimary }]}>
+                    {data.previousPeriod.previousTotal.toLocaleString()}
+                  </Text>
+                  <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                    {data.previousPeriod.previousDailyAverage?.toFixed(1) ?? '0.0'} / day
+                  </Text>
+                </View>
+                <View style={styles.compareCol}>
+                  <Text style={[Typography.caption, { color: colors.textMuted }]}>Change</Text>
+                  <Text
+                    style={[
+                      Typography.sectionTitle,
+                      {
+                        color:
+                          (data.previousPeriod.deltaCount ?? 0) > 0
+                            ? colors.warning
+                            : (data.previousPeriod.deltaCount ?? 0) < 0
+                              ? colors.success
+                              : colors.textPrimary,
+                      },
+                    ]}>
+                    {data.previousPeriod.percentChange !== null
+                      ? `${data.previousPeriod.percentChange > 0 ? '+' : ''}${data.previousPeriod.percentChange.toFixed(1)}%`
+                      : `${(data.previousPeriod.deltaCount ?? 0) > 0 ? '+' : ''}${data.previousPeriod.deltaCount ?? 0}`}
+                  </Text>
+                  <Text style={[Typography.caption, { color: colors.textMuted }]}>
+                    {(data.previousPeriod.deltaCount ?? 0) > 0 ? '+' : ''}
+                    {(data.previousPeriod.deltaCount ?? 0).toLocaleString()} vs prev
+                  </Text>
+                </View>
+              </View>
+            </View>
+          ) : (
+            <Text style={[Typography.caption, { color: colors.textMuted, marginTop: Spacing.xs }]}>
+              {data?.previousPeriod.reason ?? 'Not enough prior history to compare yet.'}
+            </Text>
+          )}
+        </View>
+
+        {/* Weekday vs Weekend */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}>
+          <Text style={[Typography.sectionTitle, { color: colors.textPrimary }]}>
+            Weekday vs Weekend
+          </Text>
+          {data && data.totalNotifications > 0 ? (
+            <View style={{ marginTop: Spacing.sm, gap: Spacing.sm }}>
+              <SplitBarRow
+                label="Weekdays (Mon–Fri)"
+                count={data.weekdayVsWeekend.weekdayCount}
+                sharePercent={data.weekdayVsWeekend.weekdaySharePercent}
+                sublabel={`${data.weekdayVsWeekend.weekdayDailyAverage.toFixed(1)} / day`}
+                color={colors.accent}
+              />
+              <SplitBarRow
+                label="Weekend (Sat–Sun)"
+                count={data.weekdayVsWeekend.weekendCount}
+                sharePercent={data.weekdayVsWeekend.weekendSharePercent}
+                sublabel={`${data.weekdayVsWeekend.weekendDailyAverage.toFixed(1)} / day`}
+                color={colors.success}
+              />
+            </View>
+          ) : (
+            <Text style={[Typography.caption, { color: colors.textMuted, marginTop: Spacing.xs }]}>
+              No notifications in this period.
+            </Text>
+          )}
+        </View>
+
+        {/* Peak Hours */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}>
+          <Text style={[Typography.sectionTitle, { color: colors.textPrimary }]}>
+            Peak Hours
+          </Text>
+          {data && data.peakHours.length > 0 ? (
+            <View style={{ marginTop: Spacing.sm, gap: Spacing.xs }}>
+              {data.peakHours.slice(0, 5).map((item) => {
+                const topCount = Math.max(1, data.peakHours[0]?.count ?? 1);
+                return (
+                  <SplitBarRow
+                    key={item.hour}
+                    label={item.label}
+                    count={item.count}
+                    sharePercent={(item.count / topCount) * 100}
+                    trailingText={`${item.count.toLocaleString()} (${item.sharePercent.toFixed(0)}%)`}
+                    color={colors.accent}
+                  />
+                );
+              })}
+            </View>
+          ) : (
+            <Text style={[Typography.caption, { color: colors.textMuted, marginTop: Spacing.xs }]}>
+              No hourly activity recorded yet.
+            </Text>
+          )}
+        </View>
+
+        {/* Top 3 Concentration + Quietest Day */}
+        <View style={styles.dualRow}>
+          <View
+            style={[
+              styles.halfCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}>
+            <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+              Top 3 Concentration
+            </Text>
+            <Text style={[Typography.metricValue, { color: colors.textPrimary, marginTop: 4 }]}>
+              {data && data.totalNotifications > 0
+                ? `${data.topAppsConcentration.sharePercent.toFixed(0)}%`
+                : '—'}
             </Text>
             <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>
-              {isNativeLinked
-                ? `${storageStats.eventCount} events • ${databaseSecurity.isEncrypted ? 'SQLCipher AES-256 + Keystore' : 'Checking encryption'}`
-                : 'Install Android APK build for encrypted local storage.'}
+              {data && data.totalNotifications > 0
+                ? `${data.topAppsConcentration.top3Count.toLocaleString()} of ${data.totalNotifications.toLocaleString()}`
+                : 'No app activity'}
             </Text>
           </View>
-          <Ionicons name="chevron-forward" size={16} color={colors.textMuted} />
-        </Pressable>
 
-        {/* Quick Navigation */}
-        <View style={styles.quickRow}>
           <Pressable
-            onPress={() => router.push('/history')}
-            style={({ pressed }) => [
-              styles.quickButton,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                opacity: pressed ? 0.8 : 1,
-              },
+            disabled={!data?.quietestDay}
+            onPress={() => {
+              if (!data?.quietestDay) return;
+              navigateToHistory({
+                fromTimestamp: data.quietestDay.fromTimestamp,
+                toTimestamp: data.quietestDay.toTimestamp,
+                filterLabel: `Quietest Day • ${data.quietestDay.dateLabel}`,
+              });
+            }}
+            style={[
+              styles.halfCard,
+              { backgroundColor: colors.surface, borderColor: colors.border },
             ]}>
-            <Ionicons name="archive-outline" size={18} color={colors.accent} />
-            <Text style={[Typography.bodyMedium, { color: colors.textPrimary }]}>
-              Browse Archive
+            <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+              Quietest Day
+            </Text>
+            {data?.quietestDay ? (
+              <>
+                <Text
+                  numberOfLines={1}
+                  style={[Typography.sectionTitle, { color: colors.textPrimary, marginTop: 6 }]}>
+                  {data.quietestDay.dateLabel}
+                </Text>
+                <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 4 }]}>
+                  {data.quietestDay.count.toLocaleString()}{' '}
+                  {data.quietestDay.count === 1 ? 'notification' : 'notifications'}
+                </Text>
+              </>
+            ) : (
+              <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 6 }]}>
+                {data?.quietestDayReason ?? 'Insufficient data'}
+              </Text>
+            )}
+          </Pressable>
+        </View>
+
+        {/* Notification Type Breakdown (Regular / Silent / Ongoing) */}
+        <View
+          style={[
+            styles.card,
+            { backgroundColor: colors.surface, borderColor: colors.border },
+          ]}>
+          <Text style={[Typography.sectionTitle, { color: colors.textPrimary }]}>
+            Notification Types
+          </Text>
+          {data && data.typeBreakdown.totalCount > 0 ? (
+            <View style={{ marginTop: Spacing.sm, gap: Spacing.xs }}>
+              <SplitBarRow
+                label="Regular"
+                count={data.typeBreakdown.regularCount}
+                sharePercent={
+                  (data.typeBreakdown.regularCount / data.typeBreakdown.totalCount) * 100
+                }
+                color={colors.accent}
+              />
+              <SplitBarRow
+                label="Silent"
+                count={data.typeBreakdown.silentCount}
+                sharePercent={
+                  (data.typeBreakdown.silentCount / data.typeBreakdown.totalCount) * 100
+                }
+                color={colors.textSecondary}
+              />
+              <SplitBarRow
+                label="Ongoing"
+                count={data.typeBreakdown.ongoingCount}
+                sharePercent={
+                  (data.typeBreakdown.ongoingCount / data.typeBreakdown.totalCount) * 100
+                }
+                color={colors.warning}
+              />
+              {data.typeBreakdown.silentAndOngoingOverlapCount > 0 ? (
+                <Text style={[Typography.caption, { color: colors.textMuted, marginTop: 2 }]}>
+                  {data.typeBreakdown.silentAndOngoingOverlapCount} notifications are both silent and ongoing.
+                </Text>
+              ) : null}
+            </View>
+          ) : (
+            <Text style={[Typography.caption, { color: colors.textMuted, marginTop: Spacing.xs }]}>
+              No notifications in this period.
+            </Text>
+          )}
+        </View>
+
+        {/* Storage & App Controls Footer Strip */}
+        <View style={styles.footerRow}>
+          <Pressable
+            onPress={() => router.push('/storage')}
+            style={[
+              styles.footerBtn,
+              { backgroundColor: colors.surface, borderColor: colors.border },
+            ]}>
+            <Ionicons name="server-outline" size={16} color={colors.accent} />
+            <Text style={[Typography.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
+              {isNativeLinked
+                ? `Storage • ${formatBytes(storageStats.databaseSizeBytes)}`
+                : 'Storage'}
             </Text>
           </Pressable>
-
           <Pressable
             onPress={() => router.push('/apps')}
-            style={({ pressed }) => [
-              styles.quickButton,
-              {
-                backgroundColor: colors.surface,
-                borderColor: colors.border,
-                opacity: pressed ? 0.8 : 1,
-              },
+            style={[
+              styles.footerBtn,
+              { backgroundColor: colors.surface, borderColor: colors.border },
             ]}>
-            <Ionicons name="apps-outline" size={18} color={colors.textPrimary} />
-            <Text style={[Typography.bodyMedium, { color: colors.textPrimary }]}>
+            <Ionicons name="options-outline" size={16} color={colors.textPrimary} />
+            <Text style={[Typography.caption, { color: colors.textPrimary, fontWeight: '600' }]}>
               App Controls
             </Text>
           </Pressable>
         </View>
-
-        {/* Recent Real Captured Notifications */}
-        <View style={styles.section}>
-          <SectionHeader
-            title="Recent Notifications"
-            actionLabel="View all"
-            onPressAction={() => router.push('/history')}
-          />
-
-          <View style={styles.list}>
-            {recentRecords.length === 0 ? (
-              <EmptyState
-                title={
-                  !isNativeLinked
-                    ? 'Native listener unavailable here'
-                    : !status.hasNotificationAccess
-                      ? 'Notification access not granted'
-                      : isLoading
-                        ? 'Loading archive…'
-                        : 'No captured notifications yet'
-                }
-                description={
-                  !isNativeLinked
-                    ? 'Install the Android build to enable NotificationListenerService and encrypted Room storage.'
-                    : !status.hasNotificationAccess
-                      ? 'Enable Notification Access in Android Settings above so X NotiSave can record incoming notifications.'
-                      : 'Incoming notifications from all apps will appear here automatically once received.'
-                }
-                actionLabel={
-                  isNativeLinked && !status.hasNotificationAccess
-                    ? 'Open Android Settings'
-                    : undefined
-                }
-                onAction={
-                  isNativeLinked && !status.hasNotificationAccess
-                    ? () => void handlePermissionAction()
-                    : undefined
-                }
-              />
-            ) : (
-              recentRecords.map((item) => (
-                <NotificationRow
-                  key={item.id}
-                  item={item}
-                  iconUri={iconsByPackage[item.packageName]}
-                  appRedactPreviews={Boolean(appRedactMap[item.packageName])}
-                  onPress={setSelectedRecord}
-                />
-              ))
-            )}
-          </View>
-        </View>
       </ScrollView>
 
-      <NotificationDetailModal
-        record={selectedRecord}
-        iconUri={selectedRecord ? iconsByPackage[selectedRecord.packageName] : null}
-        onClose={() => setSelectedRecord(null)}
-        onChanged={() => void refreshArchive()}
+      <CustomDateRangeModal
+        visible={customDateOpen}
+        initialFromMs={customFromTimestamp}
+        initialToMs={customToTimestamp}
+        onApply={(fromMs, toMs) => {
+          setCustomFromTimestamp(fromMs);
+          setCustomToTimestamp(toMs);
+          if (fromMs !== null || toMs !== null) {
+            setDateRange('custom');
+          }
+        }}
+        onClose={() => setCustomDateOpen(false)}
+      />
+
+      <AnalyticsMultiAppModal
+        visible={appFilterOpen}
+        apps={availableApps}
+        selectedPackages={selectedPackages}
+        iconsByPackage={iconsByPackage}
+        onApply={setSelectedPackages}
+        onClose={() => setAppFilterOpen(false)}
       />
     </ScreenContainer>
+  );
+}
+
+function DeltaBadge({
+  hasHistory,
+  percentChange,
+  deltaCount,
+}: {
+  hasHistory: boolean;
+  percentChange: number | null;
+  deltaCount: number | null;
+}) {
+  const { colors } = useAppTheme();
+  if (!hasHistory || (percentChange === null && deltaCount === null)) {
+    return null;
+  }
+
+  const positive = (deltaCount ?? 0) > 0;
+  const negative = (deltaCount ?? 0) < 0;
+  const bg = positive
+    ? colors.warningSoft
+    : negative
+      ? colors.successSoft
+      : colors.surfaceMuted;
+  const fg = positive
+    ? colors.warning
+    : negative
+      ? colors.success
+      : colors.textMuted;
+
+  const text =
+    percentChange !== null
+      ? `${percentChange > 0 ? '+' : ''}${percentChange.toFixed(0)}%`
+      : `${positive ? '+' : ''}${deltaCount ?? 0}`;
+
+  return (
+    <View style={[styles.deltaBadge, { backgroundColor: bg }]}>
+      <Text style={{ fontSize: 10, fontWeight: '700', color: fg }}>{text}</Text>
+    </View>
+  );
+}
+
+function SplitBarRow({
+  label,
+  count,
+  sharePercent,
+  sublabel,
+  trailingText,
+  color,
+}: {
+  label: string;
+  count: number;
+  sharePercent: number;
+  sublabel?: string;
+  trailingText?: string;
+  color: string;
+}) {
+  const { colors } = useAppTheme();
+  const safePercent = Math.max(0, Math.min(100, sharePercent));
+
+  return (
+    <View style={{ gap: 4 }}>
+      <View style={styles.splitRowTop}>
+        <Text numberOfLines={1} style={[Typography.caption, { color: colors.textPrimary, fontWeight: '600', flex: 1 }]}>
+          {label}
+          {sublabel ? (
+            <Text style={{ color: colors.textMuted, fontWeight: '400' }}> • {sublabel}</Text>
+          ) : null}
+        </Text>
+        <Text style={[Typography.caption, { color: colors.textSecondary, fontWeight: '600' }]}>
+          {trailingText ?? `${count.toLocaleString()} (${safePercent.toFixed(1)}%)`}
+        </Text>
+      </View>
+      <View style={[styles.barTrack, { backgroundColor: colors.surfaceMuted }]}>
+        <View
+          style={[
+            styles.barFill,
+            {
+              width: count > 0 ? `${Math.max(4, Math.round(safePercent))}%` : '0%',
+              backgroundColor: color,
+            },
+          ]}
+        />
+      </View>
+    </View>
   );
 }
 
@@ -318,16 +1038,17 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
+    flex: 1,
   },
   brandLogo: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: Radii.sm + 2,
     borderWidth: 1,
   },
   iconButton: {
-    width: 40,
-    height: 40,
+    width: 38,
+    height: 38,
     borderRadius: Radii.sm + 2,
     borderWidth: 1,
     alignItems: 'center',
@@ -342,36 +1063,168 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     gap: Spacing.xs,
   },
-  section: {
-    marginTop: Spacing.lg,
-  },
-  metricsRow: {
-    marginTop: Spacing.xs,
+  healthyBanner: {
+    marginTop: Spacing.sm,
+    borderWidth: 1,
+    borderRadius: Radii.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 7,
     flexDirection: 'row',
+    alignItems: 'center',
     gap: Spacing.xs,
   },
-  storageBar: {
+  statusDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+  },
+  section: {
+    marginTop: Spacing.md,
+  },
+  filterSection: {
+    marginTop: Spacing.md,
+    gap: Spacing.xs,
+  },
+  chipRow: {
+    gap: Spacing.xs,
+    paddingVertical: 2,
+  },
+  appFilterBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+  },
+  appFilterBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 7,
+    maxWidth: '72%',
+  },
+  resetBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderWidth: 1,
+    borderRadius: Radii.pill,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 7,
+  },
+  selectedAppPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    borderWidth: 1,
+    borderRadius: Radii.pill,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+  },
+  kpiGrid: {
+    marginTop: Spacing.md,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: Spacing.xs,
+  },
+  kpiCard: {
+    width: '48.8%',
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    padding: Spacing.sm,
+    minHeight: 92,
+  },
+  kpiTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 4,
+  },
+  deltaBadge: {
+    borderRadius: Radii.sm,
+    paddingHorizontal: 5,
+    paddingVertical: 2,
+  },
+  mostActiveRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 6,
+  },
+  card: {
     marginTop: Spacing.md,
     borderWidth: 1,
     borderRadius: Radii.md,
-    padding: Spacing.sm + 2,
+    padding: Spacing.md,
+  },
+  cardHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  drillHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: Spacing.sm,
   },
-  storageIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: Radii.sm,
+  smallBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quickRow: {
+  drillActionBtn: {
     marginTop: Spacing.sm,
+    borderRadius: Radii.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: Spacing.xs + 2,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.xs,
+  },
+  compareRow: {
+    flexDirection: 'row',
+    gap: Spacing.sm,
+  },
+  compareCol: {
+    flex: 1,
+    gap: 2,
+  },
+  splitRowTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.xs,
+  },
+  barTrack: {
+    height: 7,
+    borderRadius: Radii.pill,
+    overflow: 'hidden',
+  },
+  barFill: {
+    height: '100%',
+    borderRadius: Radii.pill,
+  },
+  dualRow: {
+    marginTop: Spacing.md,
     flexDirection: 'row',
     gap: Spacing.xs,
   },
-  quickButton: {
+  halfCard: {
+    flex: 1,
+    borderWidth: 1,
+    borderRadius: Radii.md,
+    padding: Spacing.md,
+  },
+  footerRow: {
+    marginTop: Spacing.md,
+    flexDirection: 'row',
+    gap: Spacing.xs,
+  },
+  footerBtn: {
     flex: 1,
     borderWidth: 1,
     borderRadius: Radii.md,
@@ -380,10 +1233,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: Spacing.xs,
-  },
-  list: {
-    marginTop: Spacing.sm,
-    gap: Spacing.xs,
+    gap: 6,
   },
 });

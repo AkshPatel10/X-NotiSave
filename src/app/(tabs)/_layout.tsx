@@ -32,7 +32,7 @@ export default function TabsLayout() {
           title: 'Dashboard',
           tabBarIcon: ({ color, focused }) => (
             <Ionicons
-              name={focused ? 'grid' : 'grid-outline'}
+              name={focused ? 'bar-chart' : 'bar-chart-outline'}
               size={21}
               color={typeof color === 'string' ? color : colors.textMuted}
             />

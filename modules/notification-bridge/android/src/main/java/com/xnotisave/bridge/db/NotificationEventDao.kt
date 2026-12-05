@@ -53,6 +53,31 @@ interface NotificationEventDao {
   @Query("SELECT COUNT(*) FROM notification_events")
   fun getTotalEventCount(): Int
 
+  @Query(
+    """
+    SELECT COUNT(*) FROM notification_events ne
+    INNER JOIN notification_records nr ON ne.notificationRecordId = nr.id
+    WHERE (:fromTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) >= :fromTimestamp)
+      AND (:toTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) <= :toTimestamp)
+    """
+  )
+  fun getAllEventCountForRecordsInRange(fromTimestamp: Long?, toTimestamp: Long?): Int
+
+  @Query(
+    """
+    SELECT COUNT(*) FROM notification_events ne
+    INNER JOIN notification_records nr ON ne.notificationRecordId = nr.id
+    WHERE nr.packageName IN (:packageNames)
+      AND (:fromTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) >= :fromTimestamp)
+      AND (:toTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) <= :toTimestamp)
+    """
+  )
+  fun getFilteredEventCountForRecordsInRange(
+    packageNames: List<String>,
+    fromTimestamp: Long?,
+    toTimestamp: Long?
+  ): Int
+
   @Query("UPDATE notification_events SET eventPayload = NULL WHERE notificationRecordId = :recordId")
   fun clearPayloadsByRecordId(recordId: String): Int
 

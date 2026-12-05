@@ -27,19 +27,28 @@ Everything stays strictly on your phone:
 - **Edit Tracking**: If a notification changes while active (like a chat message edit or status update), X NotiSave updates the same entry without creating duplicates and lets you see how many times it changed along with before/after text.
 - Keeps listening automatically after a phone reboot or app update.
 
-### 2. Clean History & Search
+### 2. Offline Analytics Dashboard
+- **Overview Cards**: See total unique notifications, daily average, most active app, peak activity hour, and honest comparison against the previous period when enough history exists.
+- **Global Filters**: Filter the whole dashboard by date (`Today`, `Yesterday`, `Last 7d`, `Last 30d`, `Last 90d`, `This Month`, `Prev Month`, or an interactive calendar range picker) and multi-select app filter with search.
+- **Interactive Charts**:
+  - **Volume Over Time**: Hourly or daily line/area chart where tapping any point lets you jump straight to History for that time window.
+  - **App Breakdown**: Horizontal ranked bars with app icons, percentage share, and `Others` grouping; tap any app to drill down into its trends and open its History.
+  - **Activity Heatmap**: Weekly 7×24 weekday-by-hour grid; tap any cell to inspect notifications for that day and hour.
+- **Insights**: Weekday vs weekend split, peak hours, top 3 app concentration, quietest day, and notification types (`Regular`, `Silent`, `Ongoing`).
+
+### 3. Clean History & Search
 - **Two Views**: Switch between a chronological feed (grouped by Today, Yesterday, and dates) or an app-grouped dropdown view.
 - **Fast Search**: Search by app name, sender, title, or message text.
-- **Collapsible Filters**: Filter by app, date range (`Today`, `Yesterday`, `Last 7 Days`, `Last 30 Days`, or custom dates), event status, and sort order (`Newest` / `Oldest`).
+- **Collapsible Filters**: Filter by app, date range (`Today`, `Yesterday`, `Last 7 Days`, `Last 30 Days`, or calendar date picker), event status, and sort order (`Newest` / `Oldest`).
 - **Detail Popup**: Tap any notification to inspect full text, chat messages, edit history (`Before` / `After`), event timeline, or permanently redact/delete that entry.
 
-### 3. App Controls & Privacy
+### 4. App Controls & Privacy
 - **App Lock**: Optional fingerprint or PIN lock (`BiometricPrompt`) when opening the app or returning from background.
 - **Hide Sensitive Content**: Option to mask OTP digits in the UI, hide previews globally, or hide previews for specific apps without erasing saved data.
 - **App Management**: Choose which apps to record or ignore, view real app icons, and clear history per app.
 - **Auto Cleanup**: Optional automatic deletion after `7`, `30`, `90`, or `180` days (active and ongoing notifications are kept).
 
-### 4. Storage & Backup
+### 5. Storage & Backup
 - **Storage View**: Check database size, saved counts, and free phone space, or clear old notifications anytime.
 - **JSON Backup & Restore**:
   - Export all notifications — or pick specific apps and date ranges — to your phone or via Share.
@@ -78,10 +87,10 @@ NotificationEventProcessor (Background queue, deduplication, diff snapshots)
 XNotiSaveDatabase (Room SQLite + SQLCipher + Android Keystore)
         │
         ▼
-NotificationBridgeModule (Expo native bridge, Biometric, WorkManager, SAF backup)
+NotificationBridgeModule (Expo native bridge, SQL analytics, Biometric, WorkManager, SAF backup)
         │
         ▼
-React Native UI (Dashboard, History, Details, Apps, Privacy, Storage, Backup)
+React Native UI (Analytics Dashboard, History, Details, Apps, Privacy, Storage, Backup)
 ```
 
 - **Local Database**: Room SQLite (`version 2`) encrypted with **SQLCipher** (`AES-256`) using a random key protected by `AndroidKeyStore`.
@@ -103,7 +112,7 @@ React Native UI (Dashboard, History, Details, Apps, Privacy, Storage, Backup)
 XNotiSave/
 ├── src/
 │   ├── app/                  # Screens: tabs, onboarding, apps, privacy, storage, backup
-│   ├── components/           # UI components, detail popup, custom dialogs
+│   ├── components/           # UI components, charts, detail popup, custom dialogs
 │   ├── constants/            # App constants
 │   ├── hooks/                # Archive, permissions, icons, theme, privacy hooks
 │   ├── services/             # Bridge calls to native Android

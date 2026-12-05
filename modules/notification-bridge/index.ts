@@ -2,6 +2,12 @@ export { NotificationBridge } from './src/NotificationBridgeModule';
 export type {
   BridgeSubscription,
   ListenerStatusChangedEventPayload,
+  NativeAnalyticsAppEntry,
+  NativeAnalyticsDashboard,
+  NativeAnalyticsHeatmapRow,
+  NativeAnalyticsPeakHour,
+  NativeAnalyticsQuietestDay,
+  NativeAnalyticsSeriesPoint,
   NativeBackupExportResult,
   NativeBackupImportResult,
   NativeBackupPreviewResult,

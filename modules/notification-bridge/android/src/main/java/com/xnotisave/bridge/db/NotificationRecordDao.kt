@@ -21,6 +21,14 @@ data class RecordIdentityTuple(
   val contentHash: String
 )
 
+data class AnalyticsRecordRow(
+  val effectiveTimestamp: Long,
+  val packageName: String,
+  val appName: String,
+  val isSilent: Boolean,
+  val isOngoing: Boolean
+)
+
 @Dao
 interface NotificationRecordDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -103,8 +111,8 @@ interface NotificationRecordDao {
        ORDER BY ne.eventTimestamp DESC LIMIT 1) AS latestRemovalReason
     FROM notification_records nr
     WHERE (:packageName IS NULL OR nr.packageName = :packageName)
-      AND (:fromTimestamp IS NULL OR nr.lastUpdatedAt >= :fromTimestamp)
-      AND (:toTimestamp IS NULL OR nr.lastUpdatedAt <= :toTimestamp)
+      AND (:fromTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) >= :fromTimestamp)
+      AND (:toTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) <= :toTimestamp)
       AND (
         :eventType IS NULL
         OR (SELECT ne.eventType FROM notification_events ne
@@ -150,8 +158,8 @@ interface NotificationRecordDao {
        ORDER BY ne.eventTimestamp DESC LIMIT 1) AS latestRemovalReason
     FROM notification_records nr
     WHERE (:packageName IS NULL OR nr.packageName = :packageName)
-      AND (:fromTimestamp IS NULL OR nr.lastUpdatedAt >= :fromTimestamp)
-      AND (:toTimestamp IS NULL OR nr.lastUpdatedAt <= :toTimestamp)
+      AND (:fromTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) >= :fromTimestamp)
+      AND (:toTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) <= :toTimestamp)
       AND (
         :eventType IS NULL
         OR (SELECT ne.eventType FROM notification_events ne
@@ -183,10 +191,104 @@ interface NotificationRecordDao {
     eventType: String?
   ): List<NotificationRecordWithLatestEvent>
 
+  @Query(
+    """
+    SELECT nr.*,
+      (SELECT ne.eventType FROM notification_events ne
+       WHERE ne.notificationRecordId = nr.id
+       ORDER BY ne.eventTimestamp DESC LIMIT 1) AS latestEventType,
+      (SELECT ne.eventTimestamp FROM notification_events ne
+       WHERE ne.notificationRecordId = nr.id
+       ORDER BY ne.eventTimestamp DESC LIMIT 1) AS latestEventTimestamp,
+      (SELECT ne.removalReason FROM notification_events ne
+       WHERE ne.notificationRecordId = nr.id
+       ORDER BY ne.eventTimestamp DESC LIMIT 1) AS latestRemovalReason
+    FROM notification_records nr
+    WHERE nr.packageName IN (:packageNames)
+      AND (:fromTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) >= :fromTimestamp)
+      AND (:toTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) <= :toTimestamp)
+      AND (
+        :eventType IS NULL
+        OR (SELECT ne.eventType FROM notification_events ne
+            WHERE ne.notificationRecordId = nr.id
+            ORDER BY ne.eventTimestamp DESC LIMIT 1) = :eventType
+      )
+      AND (
+        :searchQuery IS NULL
+        OR nr.title LIKE '%' || :searchQuery || '%'
+        OR nr.text LIKE '%' || :searchQuery || '%'
+        OR nr.bigText LIKE '%' || :searchQuery || '%'
+        OR nr.textLines LIKE '%' || :searchQuery || '%'
+        OR nr.sender LIKE '%' || :searchQuery || '%'
+        OR nr.conversationTitle LIKE '%' || :searchQuery || '%'
+        OR nr.appName LIKE '%' || :searchQuery || '%'
+        OR nr.packageName LIKE '%' || :searchQuery || '%'
+      )
+    ORDER BY nr.lastUpdatedAt DESC, nr.firstCapturedAt DESC
+    LIMIT :limit OFFSET :offset
+    """
+  )
+  fun queryNotificationsByPackagesDesc(
+    limit: Int,
+    offset: Int,
+    searchQuery: String?,
+    packageNames: List<String>,
+    fromTimestamp: Long?,
+    toTimestamp: Long?,
+    eventType: String?
+  ): List<NotificationRecordWithLatestEvent>
+
+  @Query(
+    """
+    SELECT nr.*,
+      (SELECT ne.eventType FROM notification_events ne
+       WHERE ne.notificationRecordId = nr.id
+       ORDER BY ne.eventTimestamp DESC LIMIT 1) AS latestEventType,
+      (SELECT ne.eventTimestamp FROM notification_events ne
+       WHERE ne.notificationRecordId = nr.id
+       ORDER BY ne.eventTimestamp DESC LIMIT 1) AS latestEventTimestamp,
+      (SELECT ne.removalReason FROM notification_events ne
+       WHERE ne.notificationRecordId = nr.id
+       ORDER BY ne.eventTimestamp DESC LIMIT 1) AS latestRemovalReason
+    FROM notification_records nr
+    WHERE nr.packageName IN (:packageNames)
+      AND (:fromTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) >= :fromTimestamp)
+      AND (:toTimestamp IS NULL OR (CASE WHEN nr.postedAt > 0 THEN nr.postedAt ELSE nr.firstCapturedAt END) <= :toTimestamp)
+      AND (
+        :eventType IS NULL
+        OR (SELECT ne.eventType FROM notification_events ne
+            WHERE ne.notificationRecordId = nr.id
+            ORDER BY ne.eventTimestamp DESC LIMIT 1) = :eventType
+      )
+      AND (
+        :searchQuery IS NULL
+        OR nr.title LIKE '%' || :searchQuery || '%'
+        OR nr.text LIKE '%' || :searchQuery || '%'
+        OR nr.bigText LIKE '%' || :searchQuery || '%'
+        OR nr.textLines LIKE '%' || :searchQuery || '%'
+        OR nr.sender LIKE '%' || :searchQuery || '%'
+        OR nr.conversationTitle LIKE '%' || :searchQuery || '%'
+        OR nr.appName LIKE '%' || :searchQuery || '%'
+        OR nr.packageName LIKE '%' || :searchQuery || '%'
+      )
+    ORDER BY nr.lastUpdatedAt ASC, nr.firstCapturedAt ASC
+    LIMIT :limit OFFSET :offset
+    """
+  )
+  fun queryNotificationsByPackagesAsc(
+    limit: Int,
+    offset: Int,
+    searchQuery: String?,
+    packageNames: List<String>,
+    fromTimestamp: Long?,
+    toTimestamp: Long?,
+    eventType: String?
+  ): List<NotificationRecordWithLatestEvent>
+
   @Query("SELECT COUNT(*) FROM notification_records")
   fun getTotalCount(): Int
 
-  @Query("SELECT COUNT(*) FROM notification_records WHERE firstCapturedAt >= :startOfDayMs")
+  @Query("SELECT COUNT(*) FROM notification_records WHERE (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) >= :startOfDayMs")
   fun getCountSince(startOfDayMs: Long): Int
 
   @Query("SELECT COUNT(DISTINCT packageName) FROM notification_records")
@@ -194,6 +296,75 @@ interface NotificationRecordDao {
 
   @Query("SELECT MIN(firstCapturedAt) FROM notification_records")
   fun getOldestTimestamp(): Long?
+
+  @Query(
+    """
+    SELECT MIN(CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END)
+    FROM notification_records
+    """
+  )
+  fun getEarliestEffectiveTimestamp(): Long?
+
+  @Query(
+    """
+    SELECT
+      (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) AS effectiveTimestamp,
+      packageName,
+      appName,
+      isSilent,
+      isOngoing
+    FROM notification_records
+    WHERE (:fromTimestamp IS NULL OR (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) >= :fromTimestamp)
+      AND (:toTimestamp IS NULL OR (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) <= :toTimestamp)
+    """
+  )
+  fun getAllAnalyticsRowsInRange(
+    fromTimestamp: Long?,
+    toTimestamp: Long?
+  ): List<AnalyticsRecordRow>
+
+  @Query(
+    """
+    SELECT
+      (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) AS effectiveTimestamp,
+      packageName,
+      appName,
+      isSilent,
+      isOngoing
+    FROM notification_records
+    WHERE packageName IN (:packageNames)
+      AND (:fromTimestamp IS NULL OR (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) >= :fromTimestamp)
+      AND (:toTimestamp IS NULL OR (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) <= :toTimestamp)
+    """
+  )
+  fun getFilteredAnalyticsRowsInRange(
+    packageNames: List<String>,
+    fromTimestamp: Long?,
+    toTimestamp: Long?
+  ): List<AnalyticsRecordRow>
+
+  @Query(
+    """
+    SELECT COUNT(*) FROM notification_records
+    WHERE (:fromTimestamp IS NULL OR (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) >= :fromTimestamp)
+      AND (:toTimestamp IS NULL OR (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) <= :toTimestamp)
+    """
+  )
+  fun getCountInRange(fromTimestamp: Long?, toTimestamp: Long?): Int
+
+  @Query(
+    """
+    SELECT COUNT(*) FROM notification_records
+    WHERE packageName IN (:packageNames)
+      AND (:fromTimestamp IS NULL OR (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) >= :fromTimestamp)
+      AND (:toTimestamp IS NULL OR (CASE WHEN postedAt > 0 THEN postedAt ELSE firstCapturedAt END) <= :toTimestamp)
+    """
+  )
+  fun getFilteredCountInRange(
+    packageNames: List<String>,
+    fromTimestamp: Long?,
+    toTimestamp: Long?
+  ): Int
 
   @Query(
     """

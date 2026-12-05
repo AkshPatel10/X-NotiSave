@@ -45,11 +45,14 @@ export interface NotificationDateSection {
 export function useNotificationArchive() {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedPackage, setSelectedPackage] = useState<string | 'all'>('all');
+  const [selectedPackages, setSelectedPackages] = useState<string[]>([]);
   const [dateRange, setDateRange] = useState<DateFilterOption>('all');
   const [customFromTimestamp, setCustomFromTimestamp] = useState<number | null>(null);
   const [customToTimestamp, setCustomToTimestamp] = useState<number | null>(null);
   const [eventType, setEventType] = useState<EventTypeFilter>('ALL');
   const [sortOrder, setSortOrder] = useState<SortOrder>('newest');
+  const [weekdayIndex, setWeekdayIndex] = useState<number | null>(null);
+  const [hourOfDay, setHourOfDay] = useState<number | null>(null);
 
   const [records, setRecords] = useState<NotificationRecord[]>([]);
   const [recentRecords, setRecentRecords] = useState<NotificationRecord[]>([]);
@@ -67,20 +70,26 @@ export function useNotificationArchive() {
     () => ({
       searchQuery,
       packageName: selectedPackage,
+      packageNames: selectedPackages,
       dateRange,
       customFromTimestamp,
       customToTimestamp,
       eventType,
       sortOrder,
+      weekdayIndex,
+      hourOfDay,
     }),
     [
       searchQuery,
       selectedPackage,
+      selectedPackages,
       dateRange,
       customFromTimestamp,
       customToTimestamp,
       eventType,
       sortOrder,
+      weekdayIndex,
+      hourOfDay,
     ],
   );
 
@@ -232,11 +241,14 @@ export function useNotificationArchive() {
   const resetFilters = () => {
     setSearchQuery('');
     setSelectedPackage('all');
+    setSelectedPackages([]);
     setDateRange('all');
     setCustomFromTimestamp(null);
     setCustomToTimestamp(null);
     setEventType('ALL');
     setSortOrder('newest');
+    setWeekdayIndex(null);
+    setHourOfDay(null);
   };
 
   const sections: NotificationDateSection[] = useMemo(() => {
@@ -244,7 +256,8 @@ export function useNotificationArchive() {
     const indexByLabel = new Map<string, number>();
 
     for (const item of records) {
-      const label = getDateGroupLabel(item.lastUpdatedAt || item.postedAt);
+      const effectiveTs = item.postedAt > 0 ? item.postedAt : item.firstCapturedAt;
+      const label = getDateGroupLabel(effectiveTs);
       const existingIndex = indexByLabel.get(label);
       if (existingIndex === undefined) {
         indexByLabel.set(label, groups.length);
@@ -283,6 +296,8 @@ export function useNotificationArchive() {
     setSearchQuery,
     selectedPackage,
     setSelectedPackage,
+    selectedPackages,
+    setSelectedPackages,
     dateRange,
     setDateRange,
     customFromTimestamp,
@@ -293,6 +308,10 @@ export function useNotificationArchive() {
     setEventType,
     sortOrder,
     setSortOrder,
+    weekdayIndex,
+    setWeekdayIndex,
+    hourOfDay,
+    setHourOfDay,
     resetFilters,
     refresh: () => refreshAll(filterRef.current),
     loadMore,

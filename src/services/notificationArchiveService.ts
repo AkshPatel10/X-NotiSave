@@ -1,6 +1,7 @@
 import { NotificationBridge } from '@modules/notification-bridge';
 
 import {
+  AnalyticsDashboardData,
   ArchiveSummaryMetrics,
   BackupExportResult,
   BackupImportMode,
@@ -39,11 +40,22 @@ export const notificationArchiveService = {
       offset,
       searchQuery: filter.searchQuery,
       packageName: filter.packageName,
+      packageNames: filter.packageNames,
       fromTimestamp: fromTimestamp ?? undefined,
       toTimestamp: toTimestamp ?? undefined,
       eventType: filter.eventType,
       sortOrder: filter.sortOrder,
+      weekdayIndex: filter.weekdayIndex ?? null,
+      hourOfDay: filter.hourOfDay ?? null,
     });
+  },
+
+  async getAnalyticsDashboard(options: {
+    fromTimestamp: number | null;
+    toTimestamp: number | null;
+    packageNames: string[] | null;
+  }): Promise<AnalyticsDashboardData | null> {
+    return NotificationBridge.getAnalyticsDashboard(options);
   },
 
   async getNotificationById(id: string): Promise<NotificationRecord | null> {

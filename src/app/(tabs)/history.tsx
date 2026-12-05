@@ -1,5 +1,6 @@
 import { Ionicons } from '@expo/vector-icons';
-import React, { useMemo, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   FlatList,
@@ -68,6 +69,8 @@ export default function HistoryScreen() {
     setSearchQuery,
     selectedPackage,
     setSelectedPackage,
+    selectedPackages,
+    setSelectedPackages,
     dateRange,
     setDateRange,
     customFromTimestamp,
@@ -78,10 +81,100 @@ export default function HistoryScreen() {
     setEventType,
     sortOrder,
     setSortOrder,
+    weekdayIndex,
+    setWeekdayIndex,
+    hourOfDay,
+    setHourOfDay,
     resetFilters,
     refresh,
     loadMore,
   } = useNotificationArchive();
+
+  const params = useLocalSearchParams<{
+    packageName?: string;
+    packageNames?: string;
+    fromTimestamp?: string;
+    toTimestamp?: string;
+    weekdayIndex?: string;
+    hourOfDay?: string;
+    filterLabel?: string;
+    filterNonce?: string;
+  }>();
+
+  const lastAppliedNonceRef = useRef<string | null>(null);
+  const [analyticsContextLabel, setAnalyticsContextLabel] = useState<string | null>(null);
+
+  useEffect(() => {
+    const nonce = params.filterNonce;
+    if (!nonce || nonce === lastAppliedNonceRef.current) {
+      return;
+    }
+    lastAppliedNonceRef.current = nonce;
+
+    const pkgList = params.packageNames
+      ? params.packageNames
+          .split(',')
+          .map((item) => item.trim())
+          .filter(Boolean)
+      : [];
+
+    if (pkgList.length === 1) {
+      setSelectedPackage(pkgList[0]);
+      setSelectedPackages([]);
+    } else if (pkgList.length > 1) {
+      setSelectedPackage('all');
+      setSelectedPackages(pkgList);
+    } else if (params.packageName && params.packageName !== 'all') {
+      setSelectedPackage(params.packageName);
+      setSelectedPackages([]);
+    } else {
+      setSelectedPackage('all');
+      setSelectedPackages([]);
+    }
+
+    const fromMs = params.fromTimestamp ? Number(params.fromTimestamp) : null;
+    const toMs = params.toTimestamp ? Number(params.toTimestamp) : null;
+    if (
+      (fromMs !== null && Number.isFinite(fromMs)) ||
+      (toMs !== null && Number.isFinite(toMs))
+    ) {
+      setCustomFromTimestamp(fromMs !== null && Number.isFinite(fromMs) ? fromMs : null);
+      setCustomToTimestamp(toMs !== null && Number.isFinite(toMs) ? toMs : null);
+      setDateRange('custom');
+    } else {
+      setCustomFromTimestamp(null);
+      setCustomToTimestamp(null);
+      setDateRange('all');
+    }
+
+    const parsedWeekday = params.weekdayIndex !== undefined ? Number(params.weekdayIndex) : null;
+    const parsedHour = params.hourOfDay !== undefined ? Number(params.hourOfDay) : null;
+    setWeekdayIndex(
+      parsedWeekday !== null && Number.isFinite(parsedWeekday) ? parsedWeekday : null,
+    );
+    setHourOfDay(
+      parsedHour !== null && Number.isFinite(parsedHour) ? parsedHour : null,
+    );
+    setAnalyticsContextLabel(params.filterLabel?.trim() || null);
+    setEventType('ALL');
+  }, [
+    params.filterLabel,
+    params.filterNonce,
+    params.fromTimestamp,
+    params.hourOfDay,
+    params.packageName,
+    params.packageNames,
+    params.toTimestamp,
+    params.weekdayIndex,
+    setCustomFromTimestamp,
+    setCustomToTimestamp,
+    setDateRange,
+    setEventType,
+    setHourOfDay,
+    setSelectedPackage,
+    setSelectedPackages,
+    setWeekdayIndex,
+  ]);
 
   const [selectedRecord, setSelectedRecord] = useState<NotificationRecord | null>(null);
   const [isPullRefreshing, setIsPullRefreshing] = useState(false);
@@ -97,7 +190,12 @@ export default function HistoryScreen() {
   const iconsByPackage = useAppIcons(packageNames);
 
   const hasChipFilters =
-    selectedPackage !== 'all' || dateRange !== 'all' || eventType !== 'ALL';
+    selectedPackage !== 'all' ||
+    selectedPackages.length > 0 ||
+    dateRange !== 'all' ||
+    eventType !== 'ALL' ||
+    weekdayIndex !== null ||
+    hourOfDay !== null;
 
   const hasActiveFilters =
     searchQuery.trim().length > 0 || hasChipFilters || sortOrder !== 'newest';
@@ -274,6 +372,37 @@ export default function HistoryScreen() {
           </Pressable>
         </View>
 
+        {/* Active Drill-Down / Deep-Link Context Strip */}
+        {(selectedPackages.length > 1 ||
+          weekdayIndex !== null ||
+          hourOfDay !== null ||
+          analyticsContextLabel) &&
+        hasChipFilters ? (
+          <View
+            style={[
+              styles.contextBanner,
+              { backgroundColor: colors.accentSoft, borderColor: colors.border },
+            ]}>
+            <Text
+              numberOfLines={1}
+              style={[Typography.caption, { color: colors.textPrimary, flex: 1, fontWeight: '600' }]}>
+              {analyticsContextLabel
+                ? `Filtered: ${analyticsContextLabel}`
+                : `${selectedPackages.length} selected apps`}
+            </Text>
+            <Pressable
+              onPress={() => {
+                setAnalyticsContextLabel(null);
+                resetFilters();
+              }}
+              hitSlop={8}>
+              <Text style={[Typography.caption, { color: colors.accent, fontWeight: '700' }]}>
+                Clear
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
+
         {/* Collapsible 3 Filter Rows */}
         {filtersExpanded ? (
           <View style={styles.filtersContainer}>
@@ -318,15 +447,24 @@ export default function HistoryScreen() {
                 contentContainerStyle={styles.filterRow}>
                 <FilterChip
                   label="All Apps"
-                  selected={selectedPackage === 'all'}
-                  onPress={() => setSelectedPackage('all')}
+                  selected={selectedPackage === 'all' && selectedPackages.length === 0}
+                  onPress={() => {
+                    setSelectedPackage('all');
+                    setSelectedPackages([]);
+                  }}
                 />
                 {apps.map((app) => (
                   <FilterChip
                     key={app.packageName}
                     label={app.appName}
-                    selected={selectedPackage === app.packageName}
-                    onPress={() => setSelectedPackage(app.packageName)}
+                    selected={
+                      selectedPackage === app.packageName ||
+                      selectedPackages.includes(app.packageName)
+                    }
+                    onPress={() => {
+                      setSelectedPackages([]);
+                      setSelectedPackage(app.packageName);
+                    }}
                   />
                 ))}
               </ScrollView>
@@ -523,5 +661,14 @@ const styles = StyleSheet.create({
   },
   separator: {
     height: Spacing.xs,
+  },
+  contextBanner: {
+    borderWidth: 1,
+    borderRadius: Radii.sm,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 6,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
   },
 });

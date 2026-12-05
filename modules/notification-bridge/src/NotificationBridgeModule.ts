@@ -4,6 +4,7 @@ import { Platform } from 'react-native';
 import type {
   BridgeSubscription,
   ListenerStatusChangedEventPayload,
+  NativeAnalyticsDashboard,
   NativeBackupExportResult,
   NativeBackupImportResult,
   NativeBackupPreviewResult,
@@ -44,6 +45,14 @@ declare class NotificationBridgeNativeModule extends NativeModule<NotificationBr
     eventType: string | null,
     sortOrder: string | null,
   ): Promise<NativeNotificationRecord[]>;
+  getNotificationsWithOptions(
+    options: NativeNotificationQuery,
+  ): Promise<NativeNotificationRecord[]>;
+  getAnalyticsDashboard(
+    fromTimestamp: number | null,
+    toTimestamp: number | null,
+    packageNames: string[] | null,
+  ): Promise<NativeAnalyticsDashboard>;
   getNotificationById(id: string): Promise<NativeNotificationRecord | null>;
   getNotificationEvents(notificationKey: string): Promise<NativeNotificationEvent[]>;
   getNotificationEventsByRecordId(
@@ -238,18 +247,40 @@ export const NotificationBridge = {
       return [];
     }
     try {
-      return await nativeModule.getNotifications(
-        query.limit ?? 30,
-        query.offset ?? 0,
-        query.searchQuery ?? null,
-        query.packageName ?? null,
-        query.fromTimestamp ?? null,
-        query.toTimestamp ?? null,
-        query.eventType ?? null,
-        query.sortOrder ?? 'newest',
-      );
+      return await nativeModule.getNotificationsWithOptions({
+        limit: query.limit ?? 30,
+        offset: query.offset ?? 0,
+        searchQuery: query.searchQuery,
+        packageName: query.packageName,
+        packageNames: query.packageNames,
+        fromTimestamp: query.fromTimestamp,
+        toTimestamp: query.toTimestamp,
+        eventType: query.eventType,
+        sortOrder: query.sortOrder ?? 'newest',
+        weekdayIndex: query.weekdayIndex ?? null,
+        hourOfDay: query.hourOfDay ?? null,
+      });
     } catch {
       return [];
+    }
+  },
+
+  async getAnalyticsDashboard(options: {
+    fromTimestamp: number | null;
+    toTimestamp: number | null;
+    packageNames: string[] | null;
+  }): Promise<NativeAnalyticsDashboard | null> {
+    if (!nativeModule) {
+      return null;
+    }
+    try {
+      return await nativeModule.getAnalyticsDashboard(
+        options.fromTimestamp,
+        options.toTimestamp,
+        options.packageNames,
+      );
+    } catch {
+      return null;
     }
   },
 

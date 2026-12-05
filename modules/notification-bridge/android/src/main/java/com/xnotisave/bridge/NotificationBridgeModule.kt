@@ -12,9 +12,11 @@ import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import androidx.core.os.bundleOf
+import com.xnotisave.bridge.analytics.AnalyticsAggregator
 import com.xnotisave.bridge.backup.BackupManager
 import com.xnotisave.bridge.db.MonitoredAppEntity
 import com.xnotisave.bridge.db.NotificationEventEntity
+import com.xnotisave.bridge.db.NotificationRecordDao
 import com.xnotisave.bridge.db.NotificationRecordWithLatestEvent
 import com.xnotisave.bridge.db.XNotiSaveDatabase
 import com.xnotisave.bridge.privacy.PrivacyPreferences
@@ -261,37 +263,101 @@ class NotificationBridgeModule : Module() {
         eventType: String?,
         sortOrder: String? ->
       val db = XNotiSaveDatabase.getInstance(context)
-      val cleanQuery = searchQuery?.trim()?.takeIf { it.isNotEmpty() }
-      val cleanPackage = packageName?.trim()?.takeIf { it.isNotEmpty() && it != "all" }
-      val cleanEventType = eventType?.trim()?.uppercase()?.takeIf {
-        it == "POSTED" || it == "UPDATED" || it == "REMOVED"
-      }
-      val safeLimit = limit.coerceIn(1, 200)
-      val safeOffset = offset.coerceAtLeast(0)
+      executeNotificationsQuery(
+        dao = db.notificationRecordDao(),
+        limit = limit,
+        offset = offset,
+        searchQuery = searchQuery,
+        packageName = packageName,
+        packageNames = null,
+        fromTimestamp = fromTimestamp,
+        toTimestamp = toTimestamp,
+        eventType = eventType,
+        sortOrder = sortOrder,
+        weekdayIndex = null,
+        hourOfDay = null
+      )
+    }
 
-      val dao = db.notificationRecordDao()
-      val rows = if (sortOrder == "oldest") {
-        dao.queryNotificationsAsc(
-          limit = safeLimit,
-          offset = safeOffset,
-          searchQuery = cleanQuery,
-          packageName = cleanPackage,
-          fromTimestamp = fromTimestamp?.toLong(),
-          toTimestamp = toTimestamp?.toLong(),
-          eventType = cleanEventType
+    AsyncFunction("getNotificationsWithOptions") { options: Map<String, Any?> ->
+      val db = XNotiSaveDatabase.getInstance(context)
+      val pkgList = (options["packageNames"] as? List<*>)?.mapNotNull { it as? String }
+      executeNotificationsQuery(
+        dao = db.notificationRecordDao(),
+        limit = (options["limit"] as? Number)?.toInt() ?: 30,
+        offset = (options["offset"] as? Number)?.toInt() ?: 0,
+        searchQuery = options["searchQuery"] as? String,
+        packageName = options["packageName"] as? String,
+        packageNames = pkgList,
+        fromTimestamp = (options["fromTimestamp"] as? Number)?.toDouble(),
+        toTimestamp = (options["toTimestamp"] as? Number)?.toDouble(),
+        eventType = options["eventType"] as? String,
+        sortOrder = options["sortOrder"] as? String,
+        weekdayIndex = (options["weekdayIndex"] as? Number)?.toInt(),
+        hourOfDay = (options["hourOfDay"] as? Number)?.toInt()
+      )
+    }
+
+    AsyncFunction("getAnalyticsDashboard") {
+        fromTimestamp: Double?,
+        toTimestamp: Double?,
+        packageNames: List<String>? ->
+      val db = XNotiSaveDatabase.getInstance(context)
+      val recordDao = db.notificationRecordDao()
+      val eventDao = db.notificationEventDao()
+      val cleanPackages = packageNames
+        .orEmpty()
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && it != "all" }
+        .distinct()
+
+      var resultMap: Map<String, Any?> = emptyMap()
+      db.runInTransaction {
+        val oldestEffectiveTs = recordDao.getEarliestEffectiveTimestamp()
+        val nowMs = System.currentTimeMillis()
+        val resolvedFromMs = fromTimestamp?.toLong() ?: oldestEffectiveTs ?: startOfTodayMs()
+        val resolvedToMs = maxOf(resolvedFromMs, toTimestamp?.toLong() ?: nowMs)
+        val (prevFromMs, prevToMs) = AnalyticsAggregator.computePreviousPeriodBounds(
+          resolvedFromMs,
+          resolvedToMs
         )
-      } else {
-        dao.queryNotificationsDesc(
-          limit = safeLimit,
-          offset = safeOffset,
-          searchQuery = cleanQuery,
-          packageName = cleanPackage,
-          fromTimestamp = fromTimestamp?.toLong(),
-          toTimestamp = toTimestamp?.toLong(),
-          eventType = cleanEventType
+
+        val currentRows = if (cleanPackages.isEmpty()) {
+          recordDao.getAllAnalyticsRowsInRange(resolvedFromMs, resolvedToMs)
+        } else {
+          recordDao.getFilteredAnalyticsRowsInRange(cleanPackages, resolvedFromMs, resolvedToMs)
+        }
+
+        val previousTotal = if (cleanPackages.isEmpty()) {
+          recordDao.getCountInRange(prevFromMs, prevToMs)
+        } else {
+          recordDao.getFilteredCountInRange(cleanPackages, prevFromMs, prevToMs)
+        }
+
+        val lifecycleEventCount = if (cleanPackages.isEmpty()) {
+          eventDao.getAllEventCountForRecordsInRange(resolvedFromMs, resolvedToMs)
+        } else {
+          eventDao.getFilteredEventCountForRecordsInRange(cleanPackages, resolvedFromMs, resolvedToMs)
+        }
+
+        val installedCache = HashMap<String, Boolean>()
+        val isInstalledCached: (String) -> Boolean = { pkg ->
+          installedCache.getOrPut(pkg) { isPackageInstalled(pkg) }
+        }
+
+        resultMap = AnalyticsAggregator.compute(
+          rows = currentRows,
+          fromMs = resolvedFromMs,
+          toMs = resolvedToMs,
+          previousTotal = previousTotal,
+          previousFromMs = prevFromMs,
+          previousToMs = prevToMs,
+          oldestRecordTimestamp = oldestEffectiveTs,
+          lifecycleEventCount = lifecycleEventCount,
+          installedLookup = isInstalledCached
         )
       }
-      rows.map { item -> mapRecordWithEvent(item) }
+      resultMap
     }
 
     AsyncFunction("getNotificationById") { id: String ->
@@ -817,6 +883,148 @@ class NotificationBridgeModule : Module() {
       set(Calendar.SECOND, 0)
       set(Calendar.MILLISECOND, 0)
     }.timeInMillis
+  }
+
+  private fun executeNotificationsQuery(
+    dao: NotificationRecordDao,
+    limit: Int,
+    offset: Int,
+    searchQuery: String?,
+    packageName: String?,
+    packageNames: List<String>?,
+    fromTimestamp: Double?,
+    toTimestamp: Double?,
+    eventType: String?,
+    sortOrder: String?,
+    weekdayIndex: Int?,
+    hourOfDay: Int?
+  ): List<Map<String, Any?>> {
+    val cleanQuery = searchQuery?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanPackages = (packageNames.orEmpty() + listOfNotNull(packageName))
+      .map { it.trim() }
+      .filter { it.isNotEmpty() && it != "all" }
+      .distinct()
+    val cleanEventType = eventType?.trim()?.uppercase()?.takeIf {
+      it == "POSTED" || it == "UPDATED" || it == "REMOVED"
+    }
+    val safeLimit = limit.coerceIn(1, 200)
+    val safeOffset = offset.coerceAtLeast(0)
+    val fromMs = fromTimestamp?.toLong()
+    val toMs = toTimestamp?.toLong()
+
+    val rows = if (weekdayIndex == null && hourOfDay == null) {
+      queryNotificationPage(
+        dao = dao,
+        limit = safeLimit,
+        offset = safeOffset,
+        searchQuery = cleanQuery,
+        packageNames = cleanPackages,
+        fromMs = fromMs,
+        toMs = toMs,
+        eventType = cleanEventType,
+        ascending = sortOrder == "oldest"
+      )
+    } else {
+      queryNotificationsByLocalTimeSlot(
+        dao = dao,
+        limit = safeLimit,
+        offset = safeOffset,
+        searchQuery = cleanQuery,
+        packageNames = cleanPackages,
+        fromMs = fromMs,
+        toMs = toMs,
+        eventType = cleanEventType,
+        ascending = sortOrder == "oldest",
+        weekdayIndex = weekdayIndex,
+        hourOfDay = hourOfDay
+      )
+    }
+    return rows.map { item -> mapRecordWithEvent(item) }
+  }
+
+  private fun queryNotificationPage(
+    dao: NotificationRecordDao,
+    limit: Int,
+    offset: Int,
+    searchQuery: String?,
+    packageNames: List<String>,
+    fromMs: Long?,
+    toMs: Long?,
+    eventType: String?,
+    ascending: Boolean
+  ): List<NotificationRecordWithLatestEvent> {
+    return when {
+      packageNames.size > 1 -> if (ascending) {
+        dao.queryNotificationsByPackagesAsc(limit, offset, searchQuery, packageNames, fromMs, toMs, eventType)
+      } else {
+        dao.queryNotificationsByPackagesDesc(limit, offset, searchQuery, packageNames, fromMs, toMs, eventType)
+      }
+      else -> {
+        val singlePkg = packageNames.firstOrNull()
+        if (ascending) {
+          dao.queryNotificationsAsc(limit, offset, searchQuery, singlePkg, fromMs, toMs, eventType)
+        } else {
+          dao.queryNotificationsDesc(limit, offset, searchQuery, singlePkg, fromMs, toMs, eventType)
+        }
+      }
+    }
+  }
+
+  private fun queryNotificationsByLocalTimeSlot(
+    dao: NotificationRecordDao,
+    limit: Int,
+    offset: Int,
+    searchQuery: String?,
+    packageNames: List<String>,
+    fromMs: Long?,
+    toMs: Long?,
+    eventType: String?,
+    ascending: Boolean,
+    weekdayIndex: Int?,
+    hourOfDay: Int?
+  ): List<NotificationRecordWithLatestEvent> {
+    val matches = mutableListOf<NotificationRecordWithLatestEvent>()
+    val cal = Calendar.getInstance()
+    val batchSize = 250
+    var sqlOffset = 0
+    var matchedSkipped = 0
+
+    while (matches.size < limit) {
+      val batch = queryNotificationPage(
+        dao = dao,
+        limit = batchSize,
+        offset = sqlOffset,
+        searchQuery = searchQuery,
+        packageNames = packageNames,
+        fromMs = fromMs,
+        toMs = toMs,
+        eventType = eventType,
+        ascending = ascending
+      )
+      if (batch.isEmpty()) break
+
+      for (item in batch) {
+        val ts = if (item.record.postedAt > 0L) item.record.postedAt else item.record.firstCapturedAt
+        if (ts <= 0L) continue
+        cal.timeInMillis = ts
+        if (weekdayIndex != null && AnalyticsAggregator.toMonFirstWeekdayIndex(cal.get(Calendar.DAY_OF_WEEK)) != weekdayIndex) {
+          continue
+        }
+        if (hourOfDay != null && cal.get(Calendar.HOUR_OF_DAY) != hourOfDay) {
+          continue
+        }
+        if (matchedSkipped < offset) {
+          matchedSkipped += 1
+          continue
+        }
+        matches.add(item)
+        if (matches.size >= limit) break
+      }
+
+      if (batch.size < batchSize) break
+      sqlOffset += batchSize
+    }
+    return matches
   }
 
   private fun mapNotificationEvent(event: NotificationEventEntity): Map<String, Any?> {

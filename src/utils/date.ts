@@ -1,4 +1,4 @@
-import type { DateFilterOption } from '@/types/notification';
+import type { AnalyticsDateRangeOption, DateFilterOption } from '@/types/notification';
 
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -47,6 +47,76 @@ export function getDateRangeBounds(
   }
 
   return { fromTimestamp: null, toTimestamp: null };
+}
+
+export function endOfDayMs(timestampMs: number): number {
+  const d = new Date(timestampMs);
+  d.setHours(23, 59, 59, 999);
+  return d.getTime();
+}
+
+export function getAnalyticsDateRangeBounds(
+  range: AnalyticsDateRangeOption,
+  customFromMs: number | null = null,
+  customToMs: number | null = null,
+  nowMs: number = Date.now(),
+): { fromTimestamp: number; toTimestamp: number } {
+  const nowDate = new Date(nowMs);
+  const todayStart = startOfDayMs(nowMs);
+  const todayEnd = endOfDayMs(nowMs);
+
+  if (range === 'today') {
+    return { fromTimestamp: todayStart, toTimestamp: todayEnd };
+  }
+
+  if (range === 'yesterday') {
+    const yesterday = new Date(nowDate);
+    yesterday.setDate(yesterday.getDate() - 1);
+    return {
+      fromTimestamp: startOfDayMs(yesterday.getTime()),
+      toTimestamp: endOfDayMs(yesterday.getTime()),
+    };
+  }
+
+  if (range === 'last7days' || range === 'last30days' || range === 'last90days') {
+    const days = range === 'last7days' ? 7 : range === 'last30days' ? 30 : 90;
+    const start = new Date(nowDate);
+    start.setDate(start.getDate() - (days - 1));
+    return {
+      fromTimestamp: startOfDayMs(start.getTime()),
+      toTimestamp: todayEnd,
+    };
+  }
+
+  if (range === 'thisMonth') {
+    const start = new Date(nowDate.getFullYear(), nowDate.getMonth(), 1, 0, 0, 0, 0);
+    return {
+      fromTimestamp: start.getTime(),
+      toTimestamp: todayEnd,
+    };
+  }
+
+  if (range === 'previousMonth') {
+    const start = new Date(nowDate.getFullYear(), nowDate.getMonth() - 1, 1, 0, 0, 0, 0);
+    const end = new Date(nowDate.getFullYear(), nowDate.getMonth(), 0, 23, 59, 59, 999);
+    return {
+      fromTimestamp: start.getTime(),
+      toTimestamp: end.getTime(),
+    };
+  }
+
+  const from = customFromMs != null ? startOfDayMs(customFromMs) : todayStart;
+  const to = customToMs != null ? endOfDayMs(customToMs) : endOfDayMs(from);
+  return from <= to ? { fromTimestamp: from, toTimestamp: to } : { fromTimestamp: to, toTimestamp: endOfDayMs(from) };
+}
+
+export function formatShortDateRange(fromMs: number, toMs: number): string {
+  const fromDate = new Date(fromMs);
+  const toDate = new Date(toMs);
+  const opts: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+  const fromStr = fromDate.toLocaleDateString([], opts);
+  const toStr = toDate.toLocaleDateString([], opts);
+  return fromStr === toStr ? fromStr : `${fromStr} – ${toStr}`;
 }
 
 export function getDateGroupLabel(

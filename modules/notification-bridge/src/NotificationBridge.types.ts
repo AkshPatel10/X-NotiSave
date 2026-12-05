@@ -130,10 +130,103 @@ export interface NativeNotificationQuery {
   offset?: number;
   searchQuery?: string;
   packageName?: string;
+  packageNames?: string[];
   fromTimestamp?: number;
   toTimestamp?: number;
   eventType?: 'ALL' | NativeBridgeEventType;
   sortOrder?: NativeSortOrder;
+  weekdayIndex?: number | null;
+  hourOfDay?: number | null;
+}
+
+export interface NativeAnalyticsSeriesPoint {
+  label: string;
+  shortLabel: string;
+  count: number;
+  fromTimestamp: number;
+  toTimestamp: number;
+}
+
+export interface NativeAnalyticsAppEntry {
+  packageName: string;
+  appName: string;
+  count: number;
+  sharePercent: number;
+  isInstalled: boolean;
+}
+
+export interface NativeAnalyticsHeatmapRow {
+  weekdayIndex: number;
+  weekdayLabel: string;
+  weekdayFullLabel: string;
+  hours: number[];
+}
+
+export interface NativeAnalyticsPeakHour {
+  hour: number;
+  label: string;
+  shortLabel: string;
+  count: number;
+  sharePercent: number;
+}
+
+export interface NativeAnalyticsQuietestDay {
+  dateLabel: string;
+  fromTimestamp: number;
+  toTimestamp: number;
+  count: number;
+}
+
+export interface NativeAnalyticsDashboard {
+  totalNotifications: number;
+  lifecycleEventCount: number;
+  calendarDaysInRange: number;
+  dailyAverage: number;
+  granularity: 'hour' | 'day';
+  fromTimestamp: number;
+  toTimestamp: number;
+  series: NativeAnalyticsSeriesPoint[];
+  appBreakdown: NativeAnalyticsAppEntry[];
+  heatmap: {
+    rows: NativeAnalyticsHeatmapRow[];
+    maxCellCount: number;
+  };
+  weekdayVsWeekend: {
+    weekdayCount: number;
+    weekendCount: number;
+    weekdayDays: number;
+    weekendDays: number;
+    weekdayDailyAverage: number;
+    weekendDailyAverage: number;
+    weekdaySharePercent: number;
+    weekendSharePercent: number;
+  };
+  peakHours: NativeAnalyticsPeakHour[];
+  topAppsConcentration: {
+    top3Count: number;
+    totalCount: number;
+    sharePercent: number;
+    uniqueAppCount: number;
+  };
+  quietestDay: NativeAnalyticsQuietestDay | null;
+  quietestDayReason: string | null;
+  previousPeriod: {
+    hasSufficientHistory: boolean;
+    reason: string | null;
+    previousTotal: number | null;
+    previousDailyAverage: number | null;
+    deltaCount: number | null;
+    percentChange: number | null;
+    fromTimestamp: number;
+    toTimestamp: number;
+  };
+  typeBreakdown: {
+    regularCount: number;
+    silentCount: number;
+    ongoingCount: number;
+    silentAndOngoingOverlapCount: number;
+    totalCount: number;
+  };
 }
 
 export interface NotificationCapturedEventPayload {
