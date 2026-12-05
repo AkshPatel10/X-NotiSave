@@ -2,7 +2,7 @@
   "expo": {
     "name": "X NotiSave",
     "slug": "x-notisave",
-    "version": "1.1.0",
+    "version": "1.1.1",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "xnotisave",
@@ -12,7 +12,7 @@
     },
     "android": {
       "package": "com.xnotisave.app",
-      "versionCode": 2,
+      "versionCode": 3,
       "adaptiveIcon": {
         "backgroundColor": "#16253A",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

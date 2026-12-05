@@ -103,6 +103,40 @@ object NotificationEventProcessor {
 
       val existingActive = recordDao.getActiveByKey(data.notificationKey)
       if (existingActive == null) {
+        if (data.isGroupSummary && !data.groupKey.isNullOrBlank()) {
+          val hasChild = recordDao.countRecentNonSummaryInGroup(
+            packageName = data.packageName,
+            groupKey = data.groupKey,
+            sinceMs = data.captureTimestamp - 60_000L
+          ) > 0
+          if (hasChild) {
+            return@runInTransaction
+          }
+        }
+
+        val duplicateTwin = recordDao.findRecentMatchingContent(
+          packageName = data.packageName,
+          title = data.title,
+          text = data.text,
+          bigText = data.bigText,
+          fromMs = data.postedAt - 10_000L,
+          toMs = data.postedAt + 10_000L
+        )
+        if (duplicateTwin != null) {
+          if (duplicateTwin.isSilent && !data.isSilent) {
+            recordDao.update(duplicateTwin.copy(isSilent = false))
+          }
+          return@runInTransaction
+        }
+
+        if (!data.isGroupSummary && !data.groupKey.isNullOrBlank()) {
+          recordDao.deleteRecentSummaryOnlyInGroup(
+            packageName = data.packageName,
+            groupKey = data.groupKey,
+            sinceMs = data.captureTimestamp - 15_000L
+          )
+        }
+
         val recordId = UUID.randomUUID().toString()
         recordDao.insert(
           NotificationRecordEntity(
@@ -292,6 +326,29 @@ object NotificationEventProcessor {
       } else if (fallbackData != null) {
         val monitoredApp = appDao.getByPackageName(fallbackData.packageName)
         if (monitoredApp?.isExcluded == true) {
+          return@runInTransaction
+        }
+
+        if (fallbackData.isGroupSummary && !fallbackData.groupKey.isNullOrBlank()) {
+          val hasChild = recordDao.countRecentNonSummaryInGroup(
+            packageName = fallbackData.packageName,
+            groupKey = fallbackData.groupKey,
+            sinceMs = removedAt - 60_000L
+          ) > 0
+          if (hasChild) {
+            return@runInTransaction
+          }
+        }
+
+        val duplicateTwin = recordDao.findRecentMatchingContent(
+          packageName = fallbackData.packageName,
+          title = fallbackData.title,
+          text = fallbackData.text,
+          bigText = fallbackData.bigText,
+          fromMs = fallbackData.postedAt - 10_000L,
+          toMs = fallbackData.postedAt + 10_000L
+        )
+        if (duplicateTwin != null) {
           return@runInTransaction
         }
 

@@ -80,6 +80,57 @@ interface NotificationRecordDao {
 
   @Query(
     """
+    SELECT * FROM notification_records
+    WHERE packageName = :packageName
+      AND COALESCE(title, '') = COALESCE(:title, '')
+      AND COALESCE(text, '') = COALESCE(:text, '')
+      AND COALESCE(bigText, '') = COALESCE(:bigText, '')
+      AND postedAt BETWEEN :fromMs AND :toMs
+    ORDER BY isSilent ASC, lastUpdatedAt DESC
+    LIMIT 1
+    """
+  )
+  fun findRecentMatchingContent(
+    packageName: String,
+    title: String?,
+    text: String?,
+    bigText: String?,
+    fromMs: Long,
+    toMs: Long
+  ): NotificationRecordEntity?
+
+  @Query(
+    """
+    SELECT COUNT(*) FROM notification_records
+    WHERE packageName = :packageName
+      AND groupKey = :groupKey
+      AND isGroupSummary = 0
+      AND lastUpdatedAt >= :sinceMs
+    """
+  )
+  fun countRecentNonSummaryInGroup(
+    packageName: String,
+    groupKey: String,
+    sinceMs: Long
+  ): Int
+
+  @Query(
+    """
+    DELETE FROM notification_records
+    WHERE packageName = :packageName
+      AND groupKey = :groupKey
+      AND isGroupSummary = 1
+      AND lastUpdatedAt >= :sinceMs
+    """
+  )
+  fun deleteRecentSummaryOnlyInGroup(
+    packageName: String,
+    groupKey: String,
+    sinceMs: Long
+  ): Int
+
+  @Query(
+    """
     SELECT nr.*,
       (SELECT ne.eventType FROM notification_events ne
        WHERE ne.notificationRecordId = nr.id
