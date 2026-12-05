@@ -3,6 +3,11 @@
   <h1>X NotiSave</h1>
   <p><strong>A private, 100% offline Android app that saves your notification history.</strong></p>
   <p>Current version: <code>v1.1.0</code> • Built with React Native, Expo, TypeScript, and Kotlin.</p>
+  <p>
+    <a href="https://github.com/AkshPatel10/X-NotiSave/releases/download/v1.1.0/app-release.apk"><strong>Download APK (v1.1.0)</strong></a>
+    •
+    <a href="https://github.com/AkshPatel10/X-NotiSave/releases/latest">GitHub Releases</a>
+  </p>
 </div>
 
 ---
