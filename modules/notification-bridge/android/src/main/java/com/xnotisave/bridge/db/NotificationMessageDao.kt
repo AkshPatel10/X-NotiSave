@@ -4,11 +4,15 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Update
 
 @Dao
 interface NotificationMessageDao {
   @Insert(onConflict = OnConflictStrategy.REPLACE)
   fun insertAll(messages: List<NotificationMessageEntity>)
+
+  @Update
+  fun updateAll(messages: List<NotificationMessageEntity>)
 
   @Insert(onConflict = OnConflictStrategy.IGNORE)
   fun insertIgnore(message: NotificationMessageEntity): Long

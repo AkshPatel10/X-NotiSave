@@ -214,6 +214,12 @@ object NotificationEventProcessor {
         val existingMessages = messageDao.getMessagesByRecordId(existingActive.id)
         val previousSnapshot = NotificationSnapshotBuilder.fromRecord(existingActive, existingMessages)
         val nextSnapshot = NotificationSnapshotBuilder.fromExtracted(data)
+        val threadDiff = MessageThreadDiff.diff(
+          existing = existingMessages,
+          incoming = data.messages,
+          previousRecordSnapshot = previousSnapshot,
+          nextRecordSnapshot = nextSnapshot
+        )
 
         val updatedRecord = existingActive.copy(
           appName = data.appName,
@@ -240,20 +246,46 @@ object NotificationEventProcessor {
         recordDao.update(updatedRecord)
 
         if (data.messages.isNotEmpty()) {
-          messageDao.deleteByRecordId(existingActive.id)
-          messageDao.insertAll(
-            data.messages.map { msg ->
-              NotificationMessageEntity(
-                id = UUID.randomUUID().toString(),
-                notificationRecordId = existingActive.id,
-                sender = msg.sender,
-                messageText = msg.messageText,
-                messageTimestamp = msg.messageTimestamp
+          if (existingMessages.isEmpty()) {
+            messageDao.insertAll(
+              data.messages.map { msg ->
+                NotificationMessageEntity(
+                  id = UUID.randomUUID().toString(),
+                  notificationRecordId = existingActive.id,
+                  sender = msg.sender,
+                  messageText = msg.messageText,
+                  messageTimestamp = msg.messageTimestamp
+                )
+              }
+            )
+          } else {
+            if (threadDiff.editedMessages.isNotEmpty()) {
+              messageDao.updateAll(
+                threadDiff.editedMessages.map { entry ->
+                  entry.existingEntity.copy(
+                    messageText = entry.newText,
+                    messageTimestamp = entry.newTimestamp
+                  )
+                }
               )
             }
-          )
+            if (threadDiff.newMessages.isNotEmpty()) {
+              messageDao.insertAll(
+                threadDiff.newMessages.map { msg ->
+                  NotificationMessageEntity(
+                    id = UUID.randomUUID().toString(),
+                    notificationRecordId = existingActive.id,
+                    sender = msg.sender,
+                    messageText = msg.messageText,
+                    messageTimestamp = msg.messageTimestamp
+                  )
+                }
+              )
+            }
+          }
         }
 
+        val totalStoredMessages = existingMessages.size + threadDiff.newMessages.size
         eventDao.insert(
           NotificationEventEntity(
             id = UUID.randomUUID().toString(),
@@ -266,9 +298,12 @@ object NotificationEventProcessor {
               flags = data.flags,
               isOngoing = data.isOngoing,
               isSilent = data.isSilent,
-              messageCount = data.messages.size,
-              previous = previousSnapshot,
-              current = nextSnapshot
+              messageCount = maxOf(data.messages.size, totalStoredMessages),
+              updateKind = threadDiff.updateKind,
+              contentChanged = threadDiff.contentChanged,
+              previous = threadDiff.diffPreviousSnapshot,
+              current = threadDiff.diffCurrentSnapshot,
+              newMessagesText = threadDiff.newMessagesText
             )
           )
         )
@@ -496,11 +531,20 @@ internal object NotificationSnapshotBuilder {
     isOngoing: Boolean,
     isSilent: Boolean,
     messageCount: Int,
+    updateKind: String,
+    contentChanged: Boolean,
     previous: NotificationSnapshot,
-    current: NotificationSnapshot
+    current: NotificationSnapshot,
+    newMessagesText: String? = null
   ): String {
     return baseJson(flags, isOngoing, isSilent, messageCount)
-      .put("contentChanged", previous != current)
+      .put("updateKind", updateKind)
+      .put("contentChanged", contentChanged)
+      .apply {
+        if (!newMessagesText.isNullOrBlank()) {
+          put("newMessagesText", truncate(newMessagesText))
+        }
+      }
       .applySnapshot(current, prefix = null)
       .applySnapshot(previous, prefix = "previous")
       .toString()
@@ -580,6 +624,216 @@ internal object NotificationSnapshotBuilder {
     } else {
       value
     }
+  }
+}
+
+internal data class EditedMessageEntry(
+  val existingEntity: NotificationMessageEntity,
+  val newText: String,
+  val newTimestamp: Long
+)
+
+internal data class ThreadDiffResult(
+  val updateKind: String,
+  val contentChanged: Boolean,
+  val editedMessages: List<EditedMessageEntry>,
+  val newMessages: List<ExtractedMessage>,
+  val diffPreviousSnapshot: NotificationSnapshot,
+  val diffCurrentSnapshot: NotificationSnapshot,
+  val newMessagesText: String?
+)
+
+internal object MessageThreadDiff {
+  private const val SINGLE_MESSAGE_EDIT_WINDOW_MS = 900_000L
+
+  fun diff(
+    existing: List<NotificationMessageEntity>,
+    incoming: List<ExtractedMessage>,
+    previousRecordSnapshot: NotificationSnapshot,
+    nextRecordSnapshot: NotificationSnapshot
+  ): ThreadDiffResult {
+    if (existing.isEmpty() && incoming.isEmpty()) {
+      val changed = previousRecordSnapshot != nextRecordSnapshot
+      return ThreadDiffResult(
+        updateKind = if (changed) "EDITED" else "REFRESH",
+        contentChanged = changed,
+        editedMessages = emptyList(),
+        newMessages = emptyList(),
+        diffPreviousSnapshot = previousRecordSnapshot,
+        diffCurrentSnapshot = nextRecordSnapshot,
+        newMessagesText = null
+      )
+    }
+
+    if (existing.isEmpty() && incoming.isNotEmpty()) {
+      val priorText = previousRecordSnapshot.body?.trim()
+      val matchedIdx = if (!priorText.isNullOrEmpty()) {
+        incoming.indexOfFirst { it.messageText.trim() == priorText }
+      } else {
+        -1
+      }
+      if (matchedIdx >= 0 && incoming.size > 1) {
+        val added = incoming.filterIndexed { idx, _ -> idx != matchedIdx }
+        return ThreadDiffResult(
+          updateKind = "NEW_MESSAGE",
+          contentChanged = false,
+          editedMessages = emptyList(),
+          newMessages = added,
+          diffPreviousSnapshot = NotificationSnapshot(null, null, null),
+          diffCurrentSnapshot = NotificationSnapshot(null, null, null),
+          newMessagesText = formatMessageList(added)
+        )
+      }
+      val addedAll = formatMessageList(incoming)
+      return ThreadDiffResult(
+        updateKind = "NEW_MESSAGE",
+        contentChanged = false,
+        editedMessages = emptyList(),
+        newMessages = incoming,
+        diffPreviousSnapshot = NotificationSnapshot(null, null, null),
+        diffCurrentSnapshot = NotificationSnapshot(null, null, null),
+        newMessagesText = addedAll
+      )
+    }
+
+    if (incoming.isEmpty()) {
+      val changed = previousRecordSnapshot.title != nextRecordSnapshot.title ||
+        previousRecordSnapshot.body != nextRecordSnapshot.body
+      return ThreadDiffResult(
+        updateKind = if (changed) "EDITED" else "REFRESH",
+        contentChanged = changed,
+        editedMessages = emptyList(),
+        newMessages = emptyList(),
+        diffPreviousSnapshot = previousRecordSnapshot,
+        diffCurrentSnapshot = nextRecordSnapshot,
+        newMessagesText = null
+      )
+    }
+
+    val usedExisting = BooleanArray(existing.size)
+    val matchedIncoming = BooleanArray(incoming.size)
+
+    // Pass 1: exact (sender, timestamp, text) match
+    for (i in incoming.indices) {
+      val inc = incoming[i]
+      val incSender = inc.sender?.trim().orEmpty()
+      val incText = inc.messageText.trim()
+      val exactIdx = existing.indices.firstOrNull { exIdx ->
+        !usedExisting[exIdx] &&
+          existing[exIdx].sender?.trim().orEmpty() == incSender &&
+          existing[exIdx].messageTimestamp == inc.messageTimestamp &&
+          existing[exIdx].messageText.trim() == incText
+      }
+      if (exactIdx != null) {
+        usedExisting[exactIdx] = true
+        matchedIncoming[i] = true
+      }
+    }
+
+    val editedEntries = mutableListOf<EditedMessageEntry>()
+    // Pass 2: same (sender, timestamp) with modified text -> genuine message edit/deletion
+    for (i in incoming.indices) {
+      if (matchedIncoming[i]) continue
+      val inc = incoming[i]
+      val incSender = inc.sender?.trim().orEmpty()
+      val editIdx = existing.indices.firstOrNull { exIdx ->
+        !usedExisting[exIdx] &&
+          existing[exIdx].sender?.trim().orEmpty() == incSender &&
+          existing[exIdx].messageTimestamp == inc.messageTimestamp
+      }
+      if (editIdx != null) {
+        usedExisting[editIdx] = true
+        matchedIncoming[i] = true
+        editedEntries.add(
+          EditedMessageEntry(
+            existingEntity = existing[editIdx],
+            newText = inc.messageText,
+            newTimestamp = inc.messageTimestamp
+          )
+        )
+      }
+    }
+
+    // Pass 3: single-message DM fallback if OS refreshed timestamp slightly during edit/deletion
+    if (existing.size == 1 &&
+      incoming.size == 1 &&
+      !usedExisting[0] &&
+      !matchedIncoming[0] &&
+      existing[0].sender?.trim().orEmpty() == incoming[0].sender?.trim().orEmpty() &&
+      kotlin.math.abs(incoming[0].messageTimestamp - existing[0].messageTimestamp) <= SINGLE_MESSAGE_EDIT_WINDOW_MS
+    ) {
+      usedExisting[0] = true
+      matchedIncoming[0] = true
+      editedEntries.add(
+        EditedMessageEntry(
+          existingEntity = existing[0],
+          newText = incoming[0].messageText,
+          newTimestamp = incoming[0].messageTimestamp
+        )
+      )
+    }
+
+    val addedMessages = incoming.filterIndexed { idx, _ -> !matchedIncoming[idx] }
+
+    if (editedEntries.isNotEmpty()) {
+      val prevEditedText = editedEntries.joinToString("\n") {
+        formatSingleMessage(it.existingEntity.sender, it.existingEntity.messageText)
+      }
+      val nextEditedText = editedEntries.joinToString("\n") {
+        formatSingleMessage(it.existingEntity.sender, it.newText)
+      }
+      return ThreadDiffResult(
+        updateKind = "EDITED",
+        contentChanged = true,
+        editedMessages = editedEntries,
+        newMessages = addedMessages,
+        diffPreviousSnapshot = NotificationSnapshot(
+          title = previousRecordSnapshot.title,
+          body = prevEditedText,
+          messagesText = null
+        ),
+        diffCurrentSnapshot = NotificationSnapshot(
+          title = nextRecordSnapshot.title,
+          body = nextEditedText,
+          messagesText = null
+        ),
+        newMessagesText = if (addedMessages.isNotEmpty()) formatMessageList(addedMessages) else null
+      )
+    }
+
+    if (addedMessages.isNotEmpty()) {
+      return ThreadDiffResult(
+        updateKind = "NEW_MESSAGE",
+        contentChanged = false,
+        editedMessages = emptyList(),
+        newMessages = addedMessages,
+        diffPreviousSnapshot = NotificationSnapshot(null, null, null),
+        diffCurrentSnapshot = NotificationSnapshot(null, null, null),
+        newMessagesText = formatMessageList(addedMessages)
+      )
+    }
+
+    return ThreadDiffResult(
+      updateKind = "REFRESH",
+      contentChanged = false,
+      editedMessages = emptyList(),
+      newMessages = emptyList(),
+      diffPreviousSnapshot = NotificationSnapshot(null, null, null),
+      diffCurrentSnapshot = NotificationSnapshot(null, null, null),
+      newMessagesText = null
+    )
+  }
+
+  private fun formatSingleMessage(sender: String?, text: String): String {
+    val cleanSender = sender?.trim()?.takeIf { it.isNotEmpty() }
+    val cleanText = text.trim()
+    return if (cleanSender != null) "$cleanSender: $cleanText" else cleanText
+  }
+
+  private fun formatMessageList(messages: List<ExtractedMessage>): String? {
+    if (messages.isEmpty()) return null
+    return messages.joinToString("\n") { formatSingleMessage(it.sender, it.messageText) }.trim()
+      .takeIf { it.isNotEmpty() }
   }
 }
 

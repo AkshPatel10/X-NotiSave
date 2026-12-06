@@ -96,19 +96,29 @@ export function NotificationDetailModal({
     event,
     payload: parseEventPayload(event.eventPayload),
   }));
-  const contentChangeEvents = parsedEvents.filter(
-    ({ event, payload }) => event.eventType === 'UPDATED' && payload?.contentChanged === true,
-  );
+  const contentEditIndices: number[] = [];
+  parsedEvents.forEach(({ event, payload }, idx) => {
+    const isEdit =
+      event.eventType === 'UPDATED' &&
+      (payload?.updateKind === 'EDITED' ||
+        (payload?.updateKind === undefined && payload?.contentChanged === true));
+    if (isEdit) {
+      contentEditIndices.push(idx);
+    }
+  });
+  const contentChangeEvents = contentEditIndices.map((idx) => parsedEvents[idx]);
+  const earliestEditIndex =
+    contentEditIndices.length > 0
+      ? contentEditIndices[contentEditIndices.length - 1]
+      : -1;
   const postedEventPayload = parsedEvents.find(
     ({ event }) => event.eventType === 'POSTED',
   )?.payload;
   const earliestUpdatedPayload =
-    contentChangeEvents.length > 0
-      ? contentChangeEvents[contentChangeEvents.length - 1]?.payload
-      : null;
+    earliestEditIndex >= 0 ? parsedEvents[earliestEditIndex]?.payload : null;
   const initialReceivedText = !record.isPermanentlyRedacted
-    ? (resolveSnapshotPreview(postedEventPayload) ??
-      resolvePreviousSnapshotPreview(earliestUpdatedPayload))
+    ? (resolvePreviousSnapshotPreview(earliestUpdatedPayload) ??
+      resolveSnapshotPreview(postedEventPayload))
     : null;
 
   const handleDelete = () => {
@@ -423,51 +433,65 @@ export function NotificationDetailModal({
                     styles.metaTable,
                     { backgroundColor: colors.surfaceMuted, borderColor: colors.border },
                   ]}>
-                  {parsedEvents.map(({ event, payload }) => {
+                  {parsedEvents.map(({ event, payload }, idx) => {
                     const isContentEdit =
-                      event.eventType === 'UPDATED' && payload?.contentChanged === true;
+                      event.eventType === 'UPDATED' &&
+                      (payload?.updateKind === 'EDITED' ||
+                        (payload?.updateKind === undefined && payload?.contentChanged === true));
+                    const isNewMessage =
+                      event.eventType === 'UPDATED' && payload?.updateKind === 'NEW_MESSAGE';
                     const isMetadataRefresh =
-                      event.eventType === 'UPDATED' && payload?.contentChanged === false;
+                      event.eventType === 'UPDATED' &&
+                      !isContentEdit &&
+                      !isNewMessage &&
+                      payload?.contentChanged === false;
                     const receivedPreview =
                       event.eventType === 'POSTED' && !record.isPermanentlyRedacted
                         ? resolveSnapshotPreview(payload)
+                        : null;
+                    const newMsgPreview =
+                      isNewMessage && !record.isPermanentlyRedacted
+                        ? (payload?.newMessagesText ?? null)
                         : null;
                     const editDiff =
                       isContentEdit && !record.isPermanentlyRedacted
                         ? resolveEditDiff(payload)
                         : { before: null, after: null };
-                    const prevPreview = editDiff.before;
+                    const showBeforeLine = idx === earliestEditIndex && Boolean(editDiff.before);
+                    const prevPreview = showBeforeLine ? editDiff.before : null;
                     const nextPreview = editDiff.after;
+
+                    const pillBg =
+                      event.eventType === 'REMOVED'
+                        ? colors.warningSoft
+                        : isNewMessage || event.eventType === 'POSTED'
+                          ? colors.successSoft
+                          : colors.accentSoft;
+                    const pillFg =
+                      event.eventType === 'REMOVED'
+                        ? colors.warning
+                        : isNewMessage || event.eventType === 'POSTED'
+                          ? colors.success
+                          : colors.accent;
+                    const pillLabel = isContentEdit
+                      ? 'EDITED'
+                      : isNewMessage
+                        ? 'NEW MSG'
+                        : event.eventType;
 
                     return (
                       <View key={event.id} style={styles.eventRow}>
-                        <View
-                          style={[
-                            styles.eventPill,
-                            {
-                              backgroundColor:
-                                event.eventType === 'REMOVED'
-                                  ? colors.warningSoft
-                                  : event.eventType === 'UPDATED'
-                                    ? colors.accentSoft
-                                    : colors.successSoft,
-                            },
-                          ]}>
+                        <View style={[styles.eventPill, { backgroundColor: pillBg }]}>
                           <Text
                             style={[
                               Typography.caption,
                               {
                                 fontSize: 11,
                                 fontWeight: '700',
-                                color:
-                                  event.eventType === 'REMOVED'
-                                    ? colors.warning
-                                    : event.eventType === 'UPDATED'
-                                      ? colors.accent
-                                      : colors.success,
+                                color: pillFg,
                               },
                             ]}>
-                            {isContentEdit ? 'EDITED' : event.eventType}
+                            {pillLabel}
                           </Text>
                         </View>
                         <View style={{ flex: 1 }}>
@@ -493,6 +517,16 @@ export function NotificationDetailModal({
                               Received: {maskIfNeeded(receivedPreview)}
                             </Text>
                           ) : null}
+                          {newMsgPreview ? (
+                            <Text
+                              selectable
+                              style={[
+                                Typography.caption,
+                                { color: colors.textPrimary, marginTop: 2 },
+                              ]}>
+                              {maskIfNeeded(newMsgPreview)}
+                            </Text>
+                          ) : null}
                           {isContentEdit && (prevPreview || nextPreview) ? (
                             <View style={styles.diffBlock}>
                               {prevPreview ? (
@@ -506,7 +540,8 @@ export function NotificationDetailModal({
                                 <Text
                                   selectable
                                   style={[Typography.caption, { color: colors.textPrimary }]}>
-                                  After: {maskIfNeeded(nextPreview)}
+                                  {showBeforeLine ? 'After: ' : ''}
+                                  {maskIfNeeded(nextPreview)}
                                 </Text>
                               ) : null}
                             </View>
@@ -543,6 +578,8 @@ export function NotificationDetailModal({
 }
 
 interface ParsedEventPayload {
+  updateKind?: 'EDITED' | 'NEW_MESSAGE' | 'REFRESH';
+  newMessagesText?: string;
   title?: string;
   body?: string;
   messagesText?: string;

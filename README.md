@@ -2,9 +2,9 @@
   <img src="./assets/images/icon.png" alt="X NotiSave Logo" width="96" height="96" />
   <h1>X NotiSave</h1>
   <p><strong>A private, 100% offline Android app that saves your notification history.</strong></p>
-  <p>Current version: <code>v1.1.2</code> • Built with React Native, Expo, TypeScript, and Kotlin.</p>
+  <p>Current version: <code>v1.1.3</code> • Built with React Native, Expo, TypeScript, and Kotlin.</p>
   <p>
-    <a href="https://github.com/AkshPatel10/X-NotiSave/releases/download/v1.1.2/X-NotiSave-v1.1.2.apk"><strong>Download APK (v1.1.2)</strong></a>
+    <a href="https://github.com/AkshPatel10/X-NotiSave/releases/download/v1.1.3/X-NotiSave-v1.1.3.apk"><strong>Download APK (v1.1.3)</strong></a>
     •
     <a href="https://github.com/AkshPatel10/X-NotiSave/releases/latest">GitHub Releases</a>
   </p>
@@ -29,7 +29,7 @@ Everything stays strictly on your phone:
 ### 1. Automatic Notification Capture
 - Saves notifications in the background across all installed apps (even when X NotiSave is closed).
 - Tracks when a notification arrives, gets updated, or gets removed (and why — e.g. dismissed by you, opened, or cleared by the app).
-- **Edit & Duplicate Handling**: Updates active notifications in place with edit history (`Before` / `After`), and merges duplicate silent clones or redundant group summaries automatically without hiding real edits or deletions.
+- **Edit & Duplicate Handling**: Updates active notifications in place, separates new group-chat messages (`NEW MSG`) from real message edits/deletions (`Before` / `After`), and merges duplicate silent clones or redundant group summaries automatically.
 - Keeps listening automatically after a phone reboot or app update.
 
 ### 2. Offline Analytics Dashboard
